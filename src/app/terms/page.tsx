@@ -9,8 +9,8 @@ export const metadata: Metadata = {
     "Terms and Conditions for purchasing and downloading digital eBooks from ShriRam Digital E-Book Store.",
 };
 
-export default function TermsPage() {
-  const settings = getStoreSettings();
+export default async function TermsPage() {
+  const settings = await getStoreSettings();
 
   return (
     <div className="mx-auto max-w-4xl px-4 py-12 sm:px-6 lg:px-8">

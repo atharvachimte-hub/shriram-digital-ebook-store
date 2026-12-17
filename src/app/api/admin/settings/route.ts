@@ -9,7 +9,7 @@ export async function GET() {
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  return NextResponse.json({ settings: getStoreSettings() });
+  return NextResponse.json({ settings: await getStoreSettings() });
 }
 
 export async function POST(req: Request) {
@@ -19,8 +19,8 @@ export async function POST(req: Request) {
   }
 
   try {
-    const db = getDb();
-    const current = getStoreSettings();
+    const db = await getDb();
+    const current = await getStoreSettings();
     const contentType = req.headers.get("content-type") || "";
 
     const updates: Record<string, string> = {};
@@ -48,14 +48,14 @@ export async function POST(req: Request) {
       }
 
       if (fd.get("removeDefaultQr") === "true" && current.default_qr_image_path) {
-        deletePublicMediaByUrl(current.default_qr_image_path);
+        await deletePublicMediaByUrl(current.default_qr_image_path);
         updates.default_qr_image_path = "";
       }
 
       const qrFile = fd.get("defaultQrImage");
       if (qrFile instanceof File && qrFile.size > 0) {
         if (current.default_qr_image_path) {
-          deletePublicMediaByUrl(current.default_qr_image_path);
+          await deletePublicMediaByUrl(current.default_qr_image_path);
         }
         updates.default_qr_image_path = await savePublicImage(qrFile, "qrs");
       }
@@ -67,7 +67,7 @@ export async function POST(req: Request) {
         }
       }
       if (body.removeDefaultQr === true && current.default_qr_image_path) {
-        deletePublicMediaByUrl(current.default_qr_image_path);
+        await deletePublicMediaByUrl(current.default_qr_image_path);
         updates.default_qr_image_path = "";
       }
     }
@@ -85,14 +85,15 @@ export async function POST(req: Request) {
       );
     }
 
-    const stmt = db.prepare(
-      "INSERT OR REPLACE INTO settings (key, value, updated_at) VALUES (?, ?, datetime('now'))"
-    );
     for (const [k, v] of Object.entries(updates)) {
-      stmt.run(k, v);
+      await db.run(
+        "INSERT OR REPLACE INTO settings (key, value, updated_at) VALUES (?, ?, datetime('now'))",
+        k,
+        v
+      );
     }
 
-    return NextResponse.json({ settings: getStoreSettings() });
+    return NextResponse.json({ settings: await getStoreSettings() });
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Failed to save settings.";
     return NextResponse.json({ error: msg }, { status: 400 });

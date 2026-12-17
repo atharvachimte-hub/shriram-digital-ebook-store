@@ -11,10 +11,12 @@ export const metadata: Metadata = {
     "Explore premium paid eBooks in INR (₹) for Business Growth, AI Workflows, and Digital Tools with verified manual UPI QR checkout.",
 };
 
-export default function PaidEbooksPage() {
-  const categories = listCategories(false);
-  const languages = listLanguages(false);
-  const paidBooks = listEbooks({ pricingType: "paid", limit: 24 });
+export default async function PaidEbooksPage() {
+  const [categories, languages, paidBooks] = await Promise.all([
+    listCategories(false),
+    listLanguages(false),
+    listEbooks({ pricingType: "paid", limit: 24 }),
+  ]);
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">

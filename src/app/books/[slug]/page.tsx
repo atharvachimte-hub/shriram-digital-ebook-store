@@ -20,7 +20,7 @@ export async function generateMetadata({
   params: Promise<{ slug: string }>;
 }): Promise<Metadata> {
   const { slug } = await params;
-  const ebook = getEbookBySlug(slug, false);
+  const ebook = await getEbookBySlug(slug, false);
   if (!ebook) {
     return { title: "eBook Not Found" };
   }
@@ -37,20 +37,23 @@ export default async function BookDetailPage({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  const ebook = getEbookBySlug(slug, false);
+  const ebook = await getEbookBySlug(slug, false);
   if (!ebook) {
     notFound();
   }
 
   // Increment view counter cleanly
   try {
-    getDb().prepare("UPDATE ebooks SET view_count = view_count + 1 WHERE id = ?").run(ebook.id);
+    const db = await getDb();
+    await db.run("UPDATE ebooks SET view_count = view_count + 1 WHERE id = ?", ebook.id);
   } catch {
     // Non-critical
   }
 
-  const settings = getStoreSettings();
-  const related = getRelatedEbooks(ebook, 4);
+  const [settings, related] = await Promise.all([
+    getStoreSettings(),
+    getRelatedEbooks(ebook, 4),
+  ]);
   const isFree = ebook.pricing_type === "free";
 
   return (

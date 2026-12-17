@@ -8,9 +8,9 @@ export async function GET() {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const db = getDb();
-  const bookStats = db
-    .prepare(
+  const db = await getDb();
+  const [bookStats, orderStats, msgStats, tokenStats, recentOrders] = await Promise.all([
+    db.get<Record<string, number>>(
       `SELECT
         COUNT(*) as total_books,
         SUM(CASE WHEN is_published = 1 THEN 1 ELSE 0 END) as published_books,
@@ -19,11 +19,8 @@ export async function GET() {
         SUM(CASE WHEN is_featured = 1 THEN 1 ELSE 0 END) as featured_books,
         COALESCE(SUM(view_count), 0) as total_views
        FROM ebooks`
-    )
-    .get() as Record<string, number>;
-
-  const orderStats = db
-    .prepare(
+    ),
+    db.get<Record<string, number>>(
       `SELECT
         COUNT(*) as total_orders,
         SUM(CASE WHEN status = 'Pending' THEN 1 ELSE 0 END) as pending_orders,
@@ -31,39 +28,30 @@ export async function GET() {
         SUM(CASE WHEN status = 'Delivered' THEN 1 ELSE 0 END) as delivered_orders,
         COALESCE(SUM(CASE WHEN status IN ('Payment Verified', 'Delivered') THEN amount_inr ELSE 0 END), 0) as verified_revenue_inr
        FROM orders`
-    )
-    .get() as Record<string, number>;
-
-  const msgStats = db
-    .prepare(
+    ),
+    db.get<Record<string, number>>(
       `SELECT COUNT(*) as total_messages,
               SUM(CASE WHEN is_read = 0 THEN 1 ELSE 0 END) as unread_messages
        FROM contact_messages`
-    )
-    .get() as Record<string, number>;
-
-  const tokenStats = db
-    .prepare(
+    ),
+    db.get<Record<string, number>>(
       `SELECT COUNT(*) as active_tokens
        FROM download_tokens
        WHERE revoked = 0 AND datetime(expires_at) > datetime('now') AND download_count < max_downloads`
-    )
-    .get() as Record<string, number>;
-
-  const recentOrders = db
-    .prepare(
+    ),
+    db.all(
       `SELECT id, order_code, book_title_snapshot, book_code_snapshot, amount_inr, customer_name, status, created_at
        FROM orders
        ORDER BY id DESC
        LIMIT 5`
-    )
-    .all();
+    ),
+  ]);
 
   return NextResponse.json({
-    books: bookStats,
-    orders: orderStats,
-    messages: msgStats,
-    activeTokens: tokenStats.active_tokens ?? 0,
+    books: bookStats ?? {},
+    orders: orderStats ?? {},
+    messages: msgStats ?? {},
+    activeTokens: Number(tokenStats?.active_tokens ?? 0),
     recentOrders,
   });
 }

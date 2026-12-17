@@ -23,12 +23,14 @@ import {
 
 export const dynamic = "force-dynamic";
 
-export default function HomePage() {
-  const settings = getStoreSettings();
-  const categories = listCategories(false);
-  const languages = listLanguages(false);
-  const featuredResult = listEbooks({ featuredOnly: true, limit: 6 });
-  const allResult = listEbooks({ limit: 24 });
+export default async function HomePage() {
+  const [settings, categories, languages, featuredResult, allResult] = await Promise.all([
+    getStoreSettings(),
+    listCategories(false),
+    listLanguages(false),
+    listEbooks({ featuredOnly: true, limit: 6 }),
+    listEbooks({ limit: 24 }),
+  ]);
 
   // Hero 3D floating stage books: prefer featured, fallback to latest published
   const heroBooks =

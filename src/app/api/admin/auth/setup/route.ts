@@ -4,7 +4,7 @@ import { getDb } from "@/lib/db";
 
 export async function POST(req: Request) {
   try {
-    if (hasAnyAdmin()) {
+    if (await hasAnyAdmin()) {
       return NextResponse.json(
         { error: "Admin account is already configured. Please log in." },
         { status: 403 }
@@ -29,7 +29,10 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Admin name must be 2–80 characters." }, { status: 400 });
     }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      return NextResponse.json({ error: "Please enter a valid admin email address." }, { status: 400 });
+      return NextResponse.json(
+        { error: "Please enter a valid admin email address." },
+        { status: 400 }
+      );
     }
     if (password.length < 8 || password.length > 128) {
       return NextResponse.json(
@@ -44,24 +47,28 @@ export async function POST(req: Request) {
       );
     }
 
-    const db = getDb();
+    const db = await getDb();
     const { hash, salt } = hashPassword(password);
-    const result = db
-      .prepare(
-        `INSERT INTO admins (email, name, password_hash, salt, last_login_at)
-         VALUES (?, ?, ?, ?, datetime('now'))`
-      )
-      .run(email, name, hash, salt);
+    const result = await db.run(
+      `INSERT INTO admins (email, name, password_hash, salt, last_login_at)
+       VALUES (?, ?, ?, ?, datetime('now'))`,
+      email,
+      name,
+      hash,
+      salt
+    );
 
     if (contactEmail) {
-      db.prepare("INSERT OR REPLACE INTO settings (key, value, updated_at) VALUES ('contact_email', ?, datetime('now'))").run(
+      await db.run(
+        "INSERT OR REPLACE INTO settings (key, value, updated_at) VALUES ('contact_email', ?, datetime('now'))",
         contactEmail
       );
     }
     if (whatsappCommunityUrl) {
-      db.prepare(
-        "INSERT OR REPLACE INTO settings (key, value, updated_at) VALUES ('whatsapp_community_url', ?, datetime('now'))"
-      ).run(whatsappCommunityUrl);
+      await db.run(
+        "INSERT OR REPLACE INTO settings (key, value, updated_at) VALUES ('whatsapp_community_url', ?, datetime('now'))",
+        whatsappCommunityUrl
+      );
     }
 
     const adminId = Number(result.lastInsertRowid);
@@ -71,7 +78,8 @@ export async function POST(req: Request) {
       ok: true,
       admin: { id: adminId, email, name },
     });
-  } catch {
-    return NextResponse.json({ error: "Failed to complete admin setup." }, { status: 500 });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "Failed to complete admin setup.";
+    return NextResponse.json({ error: msg }, { status: 500 });
   }
 }

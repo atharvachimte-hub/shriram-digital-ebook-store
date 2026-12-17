@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Footer } from "@/components/Footer";
 import { Navbar } from "@/components/Navbar";
-import { getStoreSettings } from "@/lib/catalog";
+import { getStoreSettingsForLayout } from "@/lib/catalog";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -20,12 +20,12 @@ export const metadata: Metadata = {
   ],
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const settings = getStoreSettings();
+  const settings = await getStoreSettingsForLayout();
 
   return (
     <html lang="en">

@@ -8,10 +8,11 @@ export async function GET() {
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  return NextResponse.json({
-    categories: listCategories(true),
-    languages: listLanguages(true),
-  });
+  const [categories, languages] = await Promise.all([
+    listCategories(true),
+    listLanguages(true),
+  ]);
+  return NextResponse.json({ categories, languages });
 }
 
 export async function POST(req: Request) {
@@ -28,21 +29,25 @@ export async function POST(req: Request) {
       code?: string;
       nativeName?: string;
     };
-    const db = getDb();
+    const db = await getDb();
 
     if (body.type === "category") {
       const name = String(body.name || "").trim();
       const description = String(body.description || "").trim();
       if (name.length < 2) {
-        return NextResponse.json({ error: "Category name must be at least 2 characters." }, { status: 400 });
+        return NextResponse.json(
+          { error: "Category name must be at least 2 characters." },
+          { status: 400 }
+        );
       }
       const slug = slugify(name);
-      db.prepare("INSERT INTO categories (name, slug, description, sort_order) VALUES (?, ?, ?, 10)").run(
+      await db.run(
+        "INSERT INTO categories (name, slug, description, sort_order) VALUES (?, ?, ?, 10)",
         name,
         slug,
         description
       );
-      return NextResponse.json({ categories: listCategories(true) }, { status: 201 });
+      return NextResponse.json({ categories: await listCategories(true) }, { status: 201 });
     }
 
     if (body.type === "language") {
@@ -55,10 +60,13 @@ export async function POST(req: Request) {
           { status: 400 }
         );
       }
-      db.prepare(
-        "INSERT INTO languages (code, name, native_name, sort_order) VALUES (?, ?, ?, 10)"
-      ).run(code, name, nativeName);
-      return NextResponse.json({ languages: listLanguages(true) }, { status: 201 });
+      await db.run(
+        "INSERT INTO languages (code, name, native_name, sort_order) VALUES (?, ?, ?, 10)",
+        code,
+        name,
+        nativeName
+      );
+      return NextResponse.json({ languages: await listLanguages(true) }, { status: 201 });
     }
 
     return NextResponse.json({ error: "Invalid taxonomy type." }, { status: 400 });
@@ -83,35 +91,45 @@ export async function PATCH(req: Request) {
       description?: string;
       nativeName?: string;
     };
-    const db = getDb();
+    const db = await getDb();
     const id = Number(body.id);
 
     if (body.type === "category") {
       if (typeof body.isActive === "boolean") {
-        db.prepare("UPDATE categories SET is_active = ? WHERE id = ?").run(body.isActive ? 1 : 0, id);
+        await db.run(
+          "UPDATE categories SET is_active = ? WHERE id = ?",
+          body.isActive ? 1 : 0,
+          id
+        );
       }
       if (typeof body.name === "string" && body.name.trim()) {
-        db.prepare("UPDATE categories SET name = ?, description = ? WHERE id = ?").run(
+        await db.run(
+          "UPDATE categories SET name = ?, description = ? WHERE id = ?",
           body.name.trim(),
           String(body.description || "").trim(),
           id
         );
       }
-      return NextResponse.json({ categories: listCategories(true) });
+      return NextResponse.json({ categories: await listCategories(true) });
     }
 
     if (body.type === "language") {
       if (typeof body.isActive === "boolean") {
-        db.prepare("UPDATE languages SET is_active = ? WHERE id = ?").run(body.isActive ? 1 : 0, id);
+        await db.run(
+          "UPDATE languages SET is_active = ? WHERE id = ?",
+          body.isActive ? 1 : 0,
+          id
+        );
       }
       if (typeof body.name === "string" && body.name.trim()) {
-        db.prepare("UPDATE languages SET name = ?, native_name = ? WHERE id = ?").run(
+        await db.run(
+          "UPDATE languages SET name = ?, native_name = ? WHERE id = ?",
           body.name.trim(),
           String(body.nativeName || body.name).trim(),
           id
         );
       }
-      return NextResponse.json({ languages: listLanguages(true) });
+      return NextResponse.json({ languages: await listLanguages(true) });
     }
 
     return NextResponse.json({ error: "Invalid taxonomy type." }, { status: 400 });
@@ -128,14 +146,14 @@ export async function DELETE(req: Request) {
 
   try {
     const body = (await req.json()) as { type: "category" | "language"; id: number };
-    const db = getDb();
+    const db = await getDb();
     if (body.type === "category") {
-      db.prepare("DELETE FROM categories WHERE id = ?").run(Number(body.id));
-      return NextResponse.json({ categories: listCategories(true) });
+      await db.run("DELETE FROM categories WHERE id = ?", Number(body.id));
+      return NextResponse.json({ categories: await listCategories(true) });
     }
     if (body.type === "language") {
-      db.prepare("DELETE FROM languages WHERE id = ?").run(Number(body.id));
-      return NextResponse.json({ languages: listLanguages(true) });
+      await db.run("DELETE FROM languages WHERE id = ?", Number(body.id));
+      return NextResponse.json({ languages: await listLanguages(true) });
     }
     return NextResponse.json({ error: "Invalid type" }, { status: 400 });
   } catch {

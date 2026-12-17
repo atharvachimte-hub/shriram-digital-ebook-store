@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getAdminSession } from "@/lib/auth";
 import { ensureUniqueSlug, getEbookById } from "@/lib/catalog";
-import { getDb } from "@/lib/db";
+import { getDb, type SqlParam } from "@/lib/db";
 import {
   deleteProtectedPdf,
   deletePublicMediaByUrl,
@@ -50,10 +50,11 @@ export async function PATCH(
     return NextResponse.json({ error: "Invalid eBook ID" }, { status: 400 });
   }
 
-  const db = getDb();
-  const existingRow = db.prepare("SELECT * FROM ebooks WHERE id = ?").get(bookId) as
-    | Record<string, unknown>
-    | undefined;
+  const db = await getDb();
+  const existingRow = await db.get<Record<string, unknown>>(
+    "SELECT * FROM ebooks WHERE id = ?",
+    bookId
+  );
   if (!existingRow) {
     return NextResponse.json({ error: "eBook not found" }, { status: 404 });
   }
@@ -61,14 +62,13 @@ export async function PATCH(
   try {
     const contentType = req.headers.get("content-type") || "";
     if (contentType.includes("application/json")) {
-      // Quick toggle updates (publish/unpublish, feature/unfeature, remove QR)
       const body = (await req.json()) as {
         isPublished?: boolean;
         isFeatured?: boolean;
         removeQr?: boolean;
       };
       const updates: string[] = [];
-      const values: (string | number)[] = [];
+      const values: SqlParam[] = [];
 
       if (typeof body.isPublished === "boolean") {
         updates.push("is_published = ?");
@@ -79,15 +79,15 @@ export async function PATCH(
         values.push(body.isFeatured ? 1 : 0);
       }
       if (body.removeQr === true && existingRow.qr_image_path) {
-        deletePublicMediaByUrl(String(existingRow.qr_image_path));
+        await deletePublicMediaByUrl(String(existingRow.qr_image_path));
         updates.push("qr_image_path = ''");
       }
 
       if (updates.length > 0) {
         updates.push("updated_at = datetime('now')");
-        db.prepare(`UPDATE ebooks SET ${updates.join(", ")} WHERE id = ?`).run(...values, bookId);
+        await db.run(`UPDATE ebooks SET ${updates.join(", ")} WHERE id = ?`, ...values, bookId);
       }
-      return NextResponse.json({ item: getEbookById(bookId, true) });
+      return NextResponse.json({ item: await getEbookById(bookId, true) });
     }
 
     const fd = await req.formData();
@@ -106,7 +106,11 @@ export async function PATCH(
     const readingTime = String(fd.get("readingTime") ?? existingRow.reading_time).trim();
     const pagesRaw = fd.get("pagesCount");
     const pagesCount =
-      pagesRaw !== null ? (String(pagesRaw).trim() ? Number(pagesRaw) : null) : (existingRow.pages_count as number | null);
+      pagesRaw !== null
+        ? String(pagesRaw).trim()
+          ? Number(pagesRaw)
+          : null
+        : (existingRow.pages_count as number | null);
 
     const isFeatured =
       fd.get("isFeatured") !== null
@@ -141,56 +145,56 @@ export async function PATCH(
 
     let coverPath = String(existingRow.cover_image_path || "");
     if (fd.get("removeCover") === "true" && coverPath) {
-      deletePublicMediaByUrl(coverPath);
+      await deletePublicMediaByUrl(coverPath);
       coverPath = "";
     }
     const newCover = getFileFromForm(fd, "coverImage");
     if (newCover) {
-      if (coverPath) deletePublicMediaByUrl(coverPath);
+      if (coverPath) await deletePublicMediaByUrl(coverPath);
       coverPath = await savePublicImage(newCover, "covers");
     }
 
     let posterEnPath = String(existingRow.poster_en_path || "");
     if (fd.get("removePosterEn") === "true" && posterEnPath) {
-      deletePublicMediaByUrl(posterEnPath);
+      await deletePublicMediaByUrl(posterEnPath);
       posterEnPath = "";
     }
     const newPosterEn = getFileFromForm(fd, "posterEn");
     if (newPosterEn) {
-      if (posterEnPath) deletePublicMediaByUrl(posterEnPath);
+      if (posterEnPath) await deletePublicMediaByUrl(posterEnPath);
       posterEnPath = await savePublicImage(newPosterEn, "posters");
     }
 
     let posterHiPath = String(existingRow.poster_hi_path || "");
     if (fd.get("removePosterHi") === "true" && posterHiPath) {
-      deletePublicMediaByUrl(posterHiPath);
+      await deletePublicMediaByUrl(posterHiPath);
       posterHiPath = "";
     }
     const newPosterHi = getFileFromForm(fd, "posterHi");
     if (newPosterHi) {
-      if (posterHiPath) deletePublicMediaByUrl(posterHiPath);
+      if (posterHiPath) await deletePublicMediaByUrl(posterHiPath);
       posterHiPath = await savePublicImage(newPosterHi, "posters");
     }
 
     let posterMrPath = String(existingRow.poster_mr_path || "");
     if (fd.get("removePosterMr") === "true" && posterMrPath) {
-      deletePublicMediaByUrl(posterMrPath);
+      await deletePublicMediaByUrl(posterMrPath);
       posterMrPath = "";
     }
     const newPosterMr = getFileFromForm(fd, "posterMr");
     if (newPosterMr) {
-      if (posterMrPath) deletePublicMediaByUrl(posterMrPath);
+      if (posterMrPath) await deletePublicMediaByUrl(posterMrPath);
       posterMrPath = await savePublicImage(newPosterMr, "posters");
     }
 
     let qrPath = String(existingRow.qr_image_path || "");
     if ((fd.get("removeQr") === "true" || pricingType === "free") && qrPath) {
-      deletePublicMediaByUrl(qrPath);
+      await deletePublicMediaByUrl(qrPath);
       qrPath = "";
     }
     const newQr = getFileFromForm(fd, "qrImage");
     if (newQr && pricingType === "paid") {
-      if (qrPath) deletePublicMediaByUrl(qrPath);
+      if (qrPath) await deletePublicMediaByUrl(qrPath);
       qrPath = await savePublicImage(newQr, "qrs");
     }
 
@@ -198,14 +202,14 @@ export async function PATCH(
     let pdfOriginalName = String(existingRow.pdf_original_name || "");
     let pdfSizeBytes = Number(existingRow.pdf_size_bytes || 0);
     if (fd.get("removePdf") === "true" && pdfStorageKey) {
-      deleteProtectedPdf(pdfStorageKey);
+      await deleteProtectedPdf(pdfStorageKey);
       pdfStorageKey = "";
       pdfOriginalName = "";
       pdfSizeBytes = 0;
     }
     const newPdf = getFileFromForm(fd, "pdfFile");
     if (newPdf) {
-      if (pdfStorageKey) deleteProtectedPdf(pdfStorageKey);
+      if (pdfStorageKey) await deleteProtectedPdf(pdfStorageKey);
       const savedPdf = await saveProtectedPdf(newPdf);
       pdfStorageKey = savedPdf.storageKey;
       pdfOriginalName = savedPdf.originalName;
@@ -214,10 +218,10 @@ export async function PATCH(
 
     const desiredSlug = String(fd.get("slug") || "").trim();
     const slug = desiredSlug
-      ? ensureUniqueSlug(desiredSlug, bookId)
+      ? await ensureUniqueSlug(desiredSlug, bookId)
       : String(existingRow.slug);
 
-    db.prepare(
+    await db.run(
       `UPDATE ebooks SET
         slug = ?, title = ?, subtitle = ?, description = ?, author = ?,
         category_id = ?, language_id = ?, pricing_type = ?, price_inr = ?,
@@ -226,8 +230,7 @@ export async function PATCH(
         pdf_storage_key = ?, pdf_original_name = ?, pdf_size_bytes = ?,
         qr_image_path = ?, is_featured = ?, is_published = ?,
         pages_count = ?, reading_time = ?, updated_at = datetime('now')
-       WHERE id = ?`
-    ).run(
+       WHERE id = ?`,
       slug,
       title,
       subtitle,
@@ -254,7 +257,7 @@ export async function PATCH(
       bookId
     );
 
-    return NextResponse.json({ item: getEbookById(bookId, true) });
+    return NextResponse.json({ item: await getEbookById(bookId, true) });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Failed to update eBook.";
     return NextResponse.json({ error: message }, { status: 400 });
@@ -276,21 +279,24 @@ export async function DELETE(
     return NextResponse.json({ error: "Invalid eBook ID" }, { status: 400 });
   }
 
-  const db = getDb();
-  const row = db.prepare("SELECT * FROM ebooks WHERE id = ?").get(bookId) as
-    | Record<string, unknown>
-    | undefined;
+  const db = await getDb();
+  const row = await db.get<Record<string, unknown>>(
+    "SELECT * FROM ebooks WHERE id = ?",
+    bookId
+  );
   if (!row) {
     return NextResponse.json({ error: "eBook not found" }, { status: 404 });
   }
 
-  deletePublicMediaByUrl(String(row.cover_image_path || ""));
-  deletePublicMediaByUrl(String(row.poster_en_path || ""));
-  deletePublicMediaByUrl(String(row.poster_hi_path || ""));
-  deletePublicMediaByUrl(String(row.poster_mr_path || ""));
-  deletePublicMediaByUrl(String(row.qr_image_path || ""));
-  deleteProtectedPdf(String(row.pdf_storage_key || ""));
+  await Promise.all([
+    deletePublicMediaByUrl(String(row.cover_image_path || "")),
+    deletePublicMediaByUrl(String(row.poster_en_path || "")),
+    deletePublicMediaByUrl(String(row.poster_hi_path || "")),
+    deletePublicMediaByUrl(String(row.poster_mr_path || "")),
+    deletePublicMediaByUrl(String(row.qr_image_path || "")),
+    deleteProtectedPdf(String(row.pdf_storage_key || "")),
+  ]);
 
-  db.prepare("DELETE FROM ebooks WHERE id = ?").run(bookId);
+  await db.run("DELETE FROM ebooks WHERE id = ?", bookId);
   return NextResponse.json({ ok: true });
 }

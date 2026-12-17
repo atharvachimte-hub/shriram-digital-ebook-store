@@ -11,8 +11,8 @@ export const metadata: Metadata = {
     "Reach ShriRam Digital E-Book Store on WhatsApp (+91 9860726613) or submit an inquiry.",
 };
 
-export default function ContactPage() {
-  const settings = getStoreSettings();
+export default async function ContactPage() {
+  const settings = await getStoreSettings();
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6 lg:px-8">

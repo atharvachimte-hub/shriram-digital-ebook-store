@@ -26,7 +26,10 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Invalid eBook selection." }, { status: 400 });
     }
     if (customerName.length < 2 || customerName.length > 100) {
-      return NextResponse.json({ error: "Please enter your full name (2–100 characters)." }, { status: 400 });
+      return NextResponse.json(
+        { error: "Please enter your full name (2–100 characters)." },
+        { status: 400 }
+      );
     }
     const digitsOnly = customerWhatsapp.replace(/\D/g, "");
     if (digitsOnly.length < 10 || digitsOnly.length > 15) {
@@ -45,7 +48,7 @@ export async function POST(req: Request) {
       );
     }
 
-    const ebook = getEbookById(ebookId, false);
+    const ebook = await getEbookById(ebookId, false);
     if (!ebook || !ebook.is_published) {
       return NextResponse.json({ error: "eBook not found or unavailable." }, { status: 404 });
     }
@@ -56,8 +59,8 @@ export async function POST(req: Request) {
       );
     }
 
-    const db = getDb();
-    const settings = getStoreSettings();
+    const db = await getDb();
+    const settings = await getStoreSettings();
     const paymentAdapter = getActivePaymentAdapter();
 
     const dateTag = new Date().toISOString().slice(0, 10).replace(/-/g, "");
@@ -65,13 +68,12 @@ export async function POST(req: Request) {
     const orderCode = `ORD-${dateTag}-${randTag}`;
     const consentAt = new Date().toISOString();
 
-    db.prepare(
+    await db.run(
       `INSERT INTO orders (
         order_code, ebook_id, book_code_snapshot, book_title_snapshot, amount_inr,
         customer_name, customer_whatsapp, customer_email, consent_accepted, consent_at,
         payment_method, payment_reference, status
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, 'Pending')`
-    ).run(
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, 'Pending')`,
       orderCode,
       ebook.id,
       ebook.book_code,

@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { cookies } from "next/headers";
-import { getDb } from "./db";
+import { getDb, isVercelEnvironment } from "./db";
 
 const SESSION_COOKIE_NAME = "srd_admin_session";
 const SECRET_FILE = path.join(process.cwd(), "data", ".session_secret");
@@ -21,22 +21,34 @@ declare global {
 }
 
 export function getSessionSecret(): string {
-  if (process.env.SESSION_SECRET && process.env.SESSION_SECRET.length >= 16) {
-    return process.env.SESSION_SECRET;
+  const envSecret = process.env.SESSION_SECRET?.trim();
+  if (envSecret && envSecret.length >= 16) {
+    return envSecret;
   }
   if (globalThis.__srdSessionSecret) {
     return globalThis.__srdSessionSecret;
   }
-  fs.mkdirSync(path.dirname(SECRET_FILE), { recursive: true });
-  if (fs.existsSync(SECRET_FILE)) {
-    const existing = fs.readFileSync(SECRET_FILE, "utf8").trim();
+
+  if (isVercelEnvironment()) {
+    throw new Error(
+      "SESSION_SECRET environment variable (minimum 16 characters, recommended 32+) is required on Vercel so admin sessions remain valid across serverless invocations."
+    );
+  }
+
+  // Local development only: persist a stable dev secret in data/.session_secret
+  fs.mkdirSync(/*turbopackIgnore: true*/ path.dirname(SECRET_FILE), { recursive: true });
+  if (fs.existsSync(/*turbopackIgnore: true*/ SECRET_FILE)) {
+    const existing = fs.readFileSync(/*turbopackIgnore: true*/ SECRET_FILE, "utf8").trim();
     if (existing.length >= 32) {
       globalThis.__srdSessionSecret = existing;
       return existing;
     }
   }
   const generated = crypto.randomBytes(32).toString("hex");
-  fs.writeFileSync(SECRET_FILE, generated, { encoding: "utf8", mode: 0o600 });
+  fs.writeFileSync(/*turbopackIgnore: true*/ SECRET_FILE, generated, {
+    encoding: "utf8",
+    mode: 0o600,
+  });
   globalThis.__srdSessionSecret = generated;
   return generated;
 }
@@ -67,7 +79,12 @@ export function verifySessionToken(token: string | undefined): AdminSession | nu
   const parts = token.split(".");
   if (parts.length !== 2) return null;
   const [data, sig] = parts;
-  const secret = getSessionSecret();
+  let secret: string;
+  try {
+    secret = getSessionSecret();
+  } catch {
+    return null;
+  }
   const expectedSig = crypto.createHmac("sha256", secret).update(data).digest("base64url");
 
   const sigBuf = Buffer.from(sig);
@@ -122,10 +139,10 @@ export async function clearAdminCookie() {
   cookieStore.delete(SESSION_COOKIE_NAME);
 }
 
-export function hasAnyAdmin(): boolean {
-  const db = getDb();
-  const row = db.prepare("SELECT COUNT(*) as c FROM admins").get() as { c: number };
-  return row.c > 0;
+export async function hasAnyAdmin(): Promise<boolean> {
+  const db = await getDb();
+  const row = await db.get<{ c: number }>("SELECT COUNT(*) as c FROM admins");
+  return Number(row?.c ?? 0) > 0;
 }
 
 export function checkLoginRateLimit(key: string): boolean {

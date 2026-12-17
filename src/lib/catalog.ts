@@ -1,4 +1,4 @@
-import { getDb } from "./db";
+import { getDb, getRemoteDbConfig, isVercelEnvironment } from "./db";
 import {
   formatINR,
   type CategoryDTO,
@@ -17,26 +17,58 @@ export {
   type StoreSettings,
 };
 
-export function getStoreSettings(): StoreSettings {
-  const db = getDb();
-  const rows = db.prepare("SELECT key, value FROM settings").all() as { key: string; value: string }[];
+export const DEFAULT_STORE_SETTINGS: StoreSettings = {
+  brand_name: "ShriRam Digital",
+  tagline: "Business Growth | AI | Digital Tools",
+  contact_whatsapp: "+91 9860726613",
+  whatsapp_url: "https://wa.me/919860726613",
+  contact_email: "",
+  business_location: "India",
+  whatsapp_community_url: "",
+  default_qr_image_path: "",
+  payment_instructions:
+    "1. Scan the UPI QR code below using Google Pay, PhonePe, Paytm, or BHIM.\n2. Pay the exact displayed amount in INR (₹).\n3. Click 'Confirm Your Order on WhatsApp' to send your pre-filled order message.\n4. Once our team verifies your payment manually, you will receive your private, expiring download link.",
+  download_token_ttl_hours: "72",
+  download_max_uses: "5",
+};
+
+export async function getStoreSettings(): Promise<StoreSettings> {
+  const db = await getDb();
+  const rows = await db.all<{ key: string; value: string }>("SELECT key, value FROM settings");
   const map: Record<string, string> = {};
   for (const r of rows) {
     map[r.key] = r.value;
   }
   return {
-    brand_name: map.brand_name || "ShriRam Digital",
-    tagline: map.tagline || "Business Growth | AI | Digital Tools",
-    contact_whatsapp: map.contact_whatsapp || "+91 9860726613",
-    whatsapp_url: map.whatsapp_url || "https://wa.me/919860726613",
+    brand_name: map.brand_name || DEFAULT_STORE_SETTINGS.brand_name,
+    tagline: map.tagline || DEFAULT_STORE_SETTINGS.tagline,
+    contact_whatsapp: map.contact_whatsapp || DEFAULT_STORE_SETTINGS.contact_whatsapp,
+    whatsapp_url: map.whatsapp_url || DEFAULT_STORE_SETTINGS.whatsapp_url,
     contact_email: map.contact_email || "",
-    business_location: map.business_location || "India",
+    business_location: map.business_location || DEFAULT_STORE_SETTINGS.business_location,
     whatsapp_community_url: map.whatsapp_community_url || "",
     default_qr_image_path: map.default_qr_image_path || "",
-    payment_instructions: map.payment_instructions || "",
+    payment_instructions: map.payment_instructions || DEFAULT_STORE_SETTINGS.payment_instructions,
     download_token_ttl_hours: map.download_token_ttl_hours || "72",
     download_max_uses: map.download_max_uses || "5",
   };
+}
+
+/**
+ * Used only in RootLayout so build-time static prerendering (e.g. /_not-found)
+ * and unconfigured Vercel setup screens (e.g. /admin) render cleanly without
+ * touching a read-only filesystem. API routes and data pages still require a
+ * configured persistent database.
+ */
+export async function getStoreSettingsForLayout(): Promise<StoreSettings> {
+  if (isVercelEnvironment() && !getRemoteDbConfig()) {
+    return DEFAULT_STORE_SETTINGS;
+  }
+  try {
+    return await getStoreSettings();
+  } catch {
+    return DEFAULT_STORE_SETTINGS;
+  }
 }
 
 function mapEbookRow(
@@ -84,7 +116,8 @@ function mapEbookRow(
     effective_qr_image_path: effectiveQr,
     is_featured: Number(row.is_featured) === 1,
     is_published: Number(row.is_published) === 1,
-    pages_count: row.pages_count !== null && row.pages_count !== undefined ? Number(row.pages_count) : null,
+    pages_count:
+      row.pages_count !== null && row.pages_count !== undefined ? Number(row.pages_count) : null,
     reading_time: String(row.reading_time || ""),
     view_count: Number(row.view_count || 0),
     created_at: String(row.created_at),
@@ -108,19 +141,21 @@ const BASE_EBOOK_SELECT = `
   LEFT JOIN languages l ON l.id = e.language_id
 `;
 
-export function listEbooks(options: {
-  includeUnpublished?: boolean;
-  pricingType?: "free" | "paid" | "all";
-  categorySlug?: string;
-  languageCode?: string;
-  search?: string;
-  featuredOnly?: boolean;
-  limit?: number;
-  offset?: number;
-  includeAdminPdfMeta?: boolean;
-} = {}): { items: EbookDTO[]; total: number } {
-  const db = getDb();
-  const settings = getStoreSettings();
+export async function listEbooks(
+  options: {
+    includeUnpublished?: boolean;
+    pricingType?: "free" | "paid" | "all";
+    categorySlug?: string;
+    languageCode?: string;
+    search?: string;
+    featuredOnly?: boolean;
+    limit?: number;
+    offset?: number;
+    includeAdminPdfMeta?: boolean;
+  } = {}
+): Promise<{ items: EbookDTO[]; total: number }> {
+  const db = await getDb();
+  const settings = await getStoreSettings();
 
   const where: string[] = [];
   const params: (string | number)[] = [];
@@ -160,7 +195,7 @@ export function listEbooks(options: {
     LEFT JOIN languages l ON l.id = e.language_id
     ${whereClause}
   `;
-  const totalRow = db.prepare(countSql).get(...params) as { total: number };
+  const totalRow = await db.get<{ total: number }>(countSql, ...params);
 
   const limit = Math.min(Math.max(1, options.limit ?? 100), 500);
   const offset = Math.max(0, options.offset ?? 0);
@@ -171,70 +206,76 @@ export function listEbooks(options: {
     ORDER BY e.is_featured DESC, e.created_at DESC, e.id DESC
     LIMIT ? OFFSET ?
   `;
-  const rows = db.prepare(listSql).all(...params, limit, offset) as Record<string, unknown>[];
+  const rows = await db.all<Record<string, unknown>>(listSql, ...params, limit, offset);
 
   return {
-    items: rows.map((r) => mapEbookRow(r, settings.default_qr_image_path, options.includeAdminPdfMeta)),
-    total: totalRow.total,
+    items: rows.map((r) =>
+      mapEbookRow(r, settings.default_qr_image_path, options.includeAdminPdfMeta)
+    ),
+    total: Number(totalRow?.total ?? 0),
   };
 }
 
-export function getEbookBySlug(slug: string, includeUnpublished = false): EbookDTO | null {
-  const db = getDb();
-  const settings = getStoreSettings();
+export async function getEbookBySlug(
+  slug: string,
+  includeUnpublished = false
+): Promise<EbookDTO | null> {
+  const db = await getDb();
+  const settings = await getStoreSettings();
   const sql = `
     ${BASE_EBOOK_SELECT}
     WHERE e.slug = ? ${includeUnpublished ? "" : "AND e.is_published = 1"}
     LIMIT 1
   `;
-  const row = db.prepare(sql).get(slug) as Record<string, unknown> | undefined;
+  const row = await db.get<Record<string, unknown>>(sql, slug);
   if (!row) return null;
   return mapEbookRow(row, settings.default_qr_image_path, includeUnpublished);
 }
 
-export function getEbookById(id: number, includeAdminMeta = false): EbookDTO | null {
-  const db = getDb();
-  const settings = getStoreSettings();
-  const row = db.prepare(`${BASE_EBOOK_SELECT} WHERE e.id = ? LIMIT 1`).get(id) as
-    | Record<string, unknown>
-    | undefined;
+export async function getEbookById(id: number, includeAdminMeta = false): Promise<EbookDTO | null> {
+  const db = await getDb();
+  const settings = await getStoreSettings();
+  const row = await db.get<Record<string, unknown>>(
+    `${BASE_EBOOK_SELECT} WHERE e.id = ? LIMIT 1`,
+    id
+  );
   if (!row) return null;
   return mapEbookRow(row, settings.default_qr_image_path, includeAdminMeta);
 }
 
-export function getRelatedEbooks(ebook: EbookDTO, limit = 4): EbookDTO[] {
-  const db = getDb();
-  const settings = getStoreSettings();
-  const rows = db
-    .prepare(
-      `
-      ${BASE_EBOOK_SELECT}
-      WHERE e.is_published = 1 AND e.id != ?
-      ORDER BY
-        CASE WHEN e.category_id = ? THEN 0 ELSE 1 END,
-        CASE WHEN e.language_id = ? THEN 0 ELSE 1 END,
-        e.is_featured DESC,
-        e.created_at DESC
-      LIMIT ?
-      `
-    )
-    .all(ebook.id, ebook.category_id ?? -1, ebook.language_id ?? -1, limit) as Record<string, unknown>[];
+export async function getRelatedEbooks(ebook: EbookDTO, limit = 4): Promise<EbookDTO[]> {
+  const db = await getDb();
+  const settings = await getStoreSettings();
+  const rows = await db.all<Record<string, unknown>>(
+    `
+    ${BASE_EBOOK_SELECT}
+    WHERE e.is_published = 1 AND e.id != ?
+    ORDER BY
+      CASE WHEN e.category_id = ? THEN 0 ELSE 1 END,
+      CASE WHEN e.language_id = ? THEN 0 ELSE 1 END,
+      e.is_featured DESC,
+      e.created_at DESC
+    LIMIT ?
+    `,
+    ebook.id,
+    ebook.category_id ?? -1,
+    ebook.language_id ?? -1,
+    limit
+  );
   return rows.map((r) => mapEbookRow(r, settings.default_qr_image_path, false));
 }
 
-export function listCategories(includeInactive = false): CategoryDTO[] {
-  const db = getDb();
+export async function listCategories(includeInactive = false): Promise<CategoryDTO[]> {
+  const db = await getDb();
   const where = includeInactive ? "" : "WHERE c.is_active = 1";
-  const rows = db
-    .prepare(
-      `SELECT c.*, COUNT(CASE WHEN e.is_published = 1 THEN 1 END) as book_count
-       FROM categories c
-       LEFT JOIN ebooks e ON e.category_id = c.id
-       ${where}
-       GROUP BY c.id
-       ORDER BY c.sort_order ASC, c.name ASC`
-    )
-    .all() as Record<string, unknown>[];
+  const rows = await db.all<Record<string, unknown>>(
+    `SELECT c.*, COUNT(CASE WHEN e.is_published = 1 THEN 1 END) as book_count
+     FROM categories c
+     LEFT JOIN ebooks e ON e.category_id = c.id
+     ${where}
+     GROUP BY c.id
+     ORDER BY c.sort_order ASC, c.name ASC`
+  );
   return rows.map((r) => ({
     id: Number(r.id),
     name: String(r.name),
@@ -246,19 +287,17 @@ export function listCategories(includeInactive = false): CategoryDTO[] {
   }));
 }
 
-export function listLanguages(includeInactive = false): LanguageDTO[] {
-  const db = getDb();
+export async function listLanguages(includeInactive = false): Promise<LanguageDTO[]> {
+  const db = await getDb();
   const where = includeInactive ? "" : "WHERE l.is_active = 1";
-  const rows = db
-    .prepare(
-      `SELECT l.*, COUNT(CASE WHEN e.is_published = 1 THEN 1 END) as book_count
-       FROM languages l
-       LEFT JOIN ebooks e ON e.language_id = l.id
-       ${where}
-       GROUP BY l.id
-       ORDER BY l.sort_order ASC, l.name ASC`
-    )
-    .all() as Record<string, unknown>[];
+  const rows = await db.all<Record<string, unknown>>(
+    `SELECT l.*, COUNT(CASE WHEN e.is_published = 1 THEN 1 END) as book_count
+     FROM languages l
+     LEFT JOIN ebooks e ON e.language_id = l.id
+     ${where}
+     GROUP BY l.id
+     ORDER BY l.sort_order ASC, l.name ASC`
+  );
   return rows.map((r) => ({
     id: Number(r.id),
     code: String(r.code),
@@ -281,32 +320,35 @@ export function slugify(input: string): string {
   return base || `ebook-${Date.now()}`;
 }
 
-export function ensureUniqueSlug(desired: string, excludeId?: number): string {
-  const db = getDb();
+export async function ensureUniqueSlug(desired: string, excludeId?: number): Promise<string> {
+  const db = await getDb();
   const base = slugify(desired);
   let candidate = base;
   let counter = 2;
   while (true) {
     const row = excludeId
-      ? (db.prepare("SELECT id FROM ebooks WHERE slug = ? AND id != ?").get(candidate, excludeId) as
-          | { id: number }
-          | undefined)
-      : (db.prepare("SELECT id FROM ebooks WHERE slug = ?").get(candidate) as { id: number } | undefined);
+      ? await db.get<{ id: number }>(
+          "SELECT id FROM ebooks WHERE slug = ? AND id != ?",
+          candidate,
+          excludeId
+        )
+      : await db.get<{ id: number }>("SELECT id FROM ebooks WHERE slug = ?", candidate);
     if (!row) return candidate;
     candidate = `${base}-${counter}`;
     counter += 1;
   }
 }
 
-export function generateNextBookCode(): string {
-  const db = getDb();
-  const row = db.prepare("SELECT MAX(id) as max_id FROM ebooks").get() as { max_id: number | null };
-  let num = (row.max_id ?? 0) + 1001;
+export async function generateNextBookCode(): Promise<string> {
+  const db = await getDb();
+  const row = await db.get<{ max_id: number | null }>("SELECT MAX(id) as max_id FROM ebooks");
+  let num = Number(row?.max_id ?? 0) + 1001;
   while (true) {
     const code = `SRD-${num}`;
-    const existing = db.prepare("SELECT id FROM ebooks WHERE book_code = ?").get(code) as
-      | { id: number }
-      | undefined;
+    const existing = await db.get<{ id: number }>(
+      "SELECT id FROM ebooks WHERE book_code = ?",
+      code
+    );
     if (!existing) return code;
     num += 1;
   }

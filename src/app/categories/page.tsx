@@ -21,14 +21,16 @@ export default async function CategoriesPage({
   const initialLanguage = sp.language || "all";
   const initialSearch = sp.q || "";
 
-  const categories = listCategories(false);
-  const languages = listLanguages(false);
-  const result = listEbooks({
-    categorySlug: initialCategory,
-    languageCode: initialLanguage,
-    search: initialSearch,
-    limit: 24,
-  });
+  const [categories, languages, result] = await Promise.all([
+    listCategories(false),
+    listLanguages(false),
+    listEbooks({
+      categorySlug: initialCategory,
+      languageCode: initialLanguage,
+      search: initialSearch,
+      limit: 24,
+    }),
+  ]);
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">

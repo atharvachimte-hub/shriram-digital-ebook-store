@@ -11,11 +11,13 @@ export const metadata: Metadata = {
     "Browse free eBooks on Business Growth, AI, and Digital Tools in English, Hindi, and Marathi from ShriRam Digital.",
 };
 
-export default function FreeEbooksPage() {
-  const settings = getStoreSettings();
-  const categories = listCategories(false);
-  const languages = listLanguages(false);
-  const freeBooks = listEbooks({ pricingType: "free", limit: 24 });
+export default async function FreeEbooksPage() {
+  const [settings, categories, languages, freeBooks] = await Promise.all([
+    getStoreSettings(),
+    listCategories(false),
+    listLanguages(false),
+    listEbooks({ pricingType: "free", limit: 24 }),
+  ]);
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">

@@ -11,8 +11,8 @@ export const metadata: Metadata = {
     "Learn about ShriRam Digital E-Book Store — practical Business Growth, AI, and Digital Tools knowledge in English, Hindi, and Marathi.",
 };
 
-export default function AboutPage() {
-  const settings = getStoreSettings();
+export default async function AboutPage() {
+  const settings = await getStoreSettings();
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-12 sm:px-6 lg:px-8">

@@ -1,7 +1,6 @@
-import fs from "node:fs";
 import { NextResponse } from "next/server";
 import { validateAndConsumeDownloadToken } from "@/lib/payments";
-import { resolveProtectedPdfFile } from "@/lib/storage";
+import { readProtectedPdfBytes } from "@/lib/storage";
 
 export async function GET(
   _req: Request,
@@ -12,20 +11,19 @@ export async function GET(
     return NextResponse.json({ error: "Invalid download token." }, { status: 400 });
   }
 
-  const result = validateAndConsumeDownloadToken(token);
+  const result = await validateAndConsumeDownloadToken(token);
   if (!result.ok) {
     return NextResponse.json({ error: result.reason }, { status: result.statusCode });
   }
 
-  const pdfPath = resolveProtectedPdfFile(result.pdfStorageKey);
-  if (!pdfPath) {
-    return NextResponse.json({ error: "Protected PDF file missing on server." }, { status: 404 });
+  const buffer = await readProtectedPdfBytes(result.pdfStorageKey);
+  if (!buffer) {
+    return NextResponse.json({ error: "Protected PDF file missing on storage." }, { status: 404 });
   }
 
-  const buffer = fs.readFileSync(pdfPath);
   const safeFilename = result.originalName.replace(/[^a-zA-Z0-9._-]/g, "_");
 
-  return new NextResponse(buffer, {
+  return new NextResponse(new Uint8Array(buffer), {
     status: 200,
     headers: {
       "Content-Type": "application/pdf",

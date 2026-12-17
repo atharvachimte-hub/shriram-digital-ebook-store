@@ -24,25 +24,42 @@ export async function POST(req: Request) {
     }
     const digits = whatsappOrPhone.replace(/\D/g, "");
     if (digits.length < 10 || digits.length > 15) {
-      return NextResponse.json({ error: "Please enter a valid WhatsApp or phone number." }, { status: 400 });
+      return NextResponse.json(
+        { error: "Please enter a valid WhatsApp or phone number." },
+        { status: 400 }
+      );
     }
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       return NextResponse.json({ error: "Please enter a valid email address." }, { status: 400 });
     }
     if (message.length < 5 || message.length > 2000) {
-      return NextResponse.json({ error: "Please enter a message (5–2000 characters)." }, { status: 400 });
+      return NextResponse.json(
+        { error: "Please enter a message (5–2000 characters)." },
+        { status: 400 }
+      );
     }
     if (!consentAccepted) {
-      return NextResponse.json({ error: "Please accept the privacy consent checkbox." }, { status: 400 });
+      return NextResponse.json(
+        { error: "Please accept the privacy consent checkbox." },
+        { status: 400 }
+      );
     }
 
-    const db = getDb();
-    db.prepare(
+    const db = await getDb();
+    await db.run(
       `INSERT INTO contact_messages (name, whatsapp_or_phone, email, subject, message, consent_accepted)
-       VALUES (?, ?, ?, ?, ?, 1)`
-    ).run(name, whatsappOrPhone, email, subject, message);
+       VALUES (?, ?, ?, ?, ?, 1)`,
+      name,
+      whatsappOrPhone,
+      email,
+      subject,
+      message
+    );
 
-    return NextResponse.json({ ok: true, message: "Thank you! Your inquiry has been received." }, { status: 201 });
+    return NextResponse.json(
+      { ok: true, message: "Thank you! Your inquiry has been received." },
+      { status: 201 }
+    );
   } catch {
     return NextResponse.json({ error: "Failed to submit message." }, { status: 500 });
   }

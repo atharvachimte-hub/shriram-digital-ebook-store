@@ -13,19 +13,20 @@ export async function GET(req: NextRequest) {
   const limit = Number(sp.get("limit") || 100);
   const offset = Number(sp.get("offset") || 0);
 
-  const result = listEbooks({
-    pricingType,
-    categorySlug,
-    languageCode,
-    search,
-    featuredOnly,
-    limit: Number.isFinite(limit) ? limit : 100,
-    offset: Number.isFinite(offset) ? offset : 0,
-  });
-
-  const categories = listCategories(false);
-  const languages = listLanguages(false);
-  const settings = getStoreSettings();
+  const [result, categories, languages, settings] = await Promise.all([
+    listEbooks({
+      pricingType,
+      categorySlug,
+      languageCode,
+      search,
+      featuredOnly,
+      limit: Number.isFinite(limit) ? limit : 100,
+      offset: Number.isFinite(offset) ? offset : 0,
+    }),
+    listCategories(false),
+    listLanguages(false),
+    getStoreSettings(),
+  ]);
 
   return NextResponse.json({
     items: result.items,

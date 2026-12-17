@@ -21,23 +21,21 @@ export async function PATCH(
     return NextResponse.json({ error: "Invalid order ID." }, { status: 400 });
   }
 
-  const db = getDb();
-  const order = db.prepare("SELECT * FROM orders WHERE id = ?").get(orderId) as
-    | {
-        id: number;
-        order_code: string;
-        ebook_id: number;
-        book_code_snapshot: string;
-        book_title_snapshot: string;
-        amount_inr: number;
-        customer_name: string;
-        customer_whatsapp: string;
-        status: string;
-        admin_notes: string;
-        verified_at: string | null;
-        delivered_at: string | null;
-      }
-    | undefined;
+  const db = await getDb();
+  const order = await db.get<{
+    id: number;
+    order_code: string;
+    ebook_id: number;
+    book_code_snapshot: string;
+    book_title_snapshot: string;
+    amount_inr: number;
+    customer_name: string;
+    customer_whatsapp: string;
+    status: string;
+    admin_notes: string;
+    verified_at: string | null;
+    delivered_at: string | null;
+  }>("SELECT * FROM orders WHERE id = ?", orderId);
 
   if (!order) {
     return NextResponse.json({ error: "Order not found." }, { status: 404 });
@@ -76,16 +74,21 @@ export async function PATCH(
           : order.delivered_at;
 
     if (nextStatus === "Pending" || nextStatus === "Cancelled") {
-      // Revoke active tokens if order is reverted to Pending or Cancelled
-      db.prepare("UPDATE download_tokens SET revoked = 1 WHERE order_id = ?").run(orderId);
+      await db.run("UPDATE download_tokens SET revoked = 1 WHERE order_id = ?", orderId);
     }
 
-    db.prepare(
+    await db.run(
       `UPDATE orders SET
         status = ?, admin_notes = ?, verified_at = ?, verified_by_admin_id = ?, delivered_at = ?,
         updated_at = datetime('now')
-       WHERE id = ?`
-    ).run(nextStatus, adminNotes, verifiedAt, verifiedBy, deliveredAt, orderId);
+       WHERE id = ?`,
+      nextStatus,
+      adminNotes,
+      verifiedAt,
+      verifiedBy,
+      deliveredAt,
+      orderId
+    );
 
     let downloadInfo: {
       downloadUrl: string;
@@ -100,12 +103,13 @@ export async function PATCH(
       (nextStatus === "Delivered" && order.status !== "Delivered");
 
     if (shouldGenerateLink && (nextStatus === "Payment Verified" || nextStatus === "Delivered")) {
-      const ebook = db
-        .prepare("SELECT pdf_storage_key FROM ebooks WHERE id = ?")
-        .get(order.ebook_id) as { pdf_storage_key: string } | undefined;
+      const ebook = await db.get<{ pdf_storage_key: string }>(
+        "SELECT pdf_storage_key FROM ebooks WHERE id = ?",
+        order.ebook_id
+      );
 
       if (ebook?.pdf_storage_key) {
-        const tokenData = generateExpiringDownloadToken({
+        const tokenData = await generateExpiringDownloadToken({
           orderId,
           ebookId: order.ebook_id,
         });
@@ -132,7 +136,7 @@ export async function PATCH(
       }
     }
 
-    const updated = db.prepare("SELECT * FROM orders WHERE id = ?").get(orderId);
+    const updated = await db.get("SELECT * FROM orders WHERE id = ?", orderId);
     return NextResponse.json({
       order: updated,
       downloadInfo,

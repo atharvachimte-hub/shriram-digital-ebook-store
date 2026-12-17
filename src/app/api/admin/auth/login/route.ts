@@ -11,7 +11,7 @@ import { getDb } from "@/lib/db";
 
 export async function POST(req: Request) {
   try {
-    if (!hasAnyAdmin()) {
+    if (!(await hasAnyAdmin())) {
       return NextResponse.json(
         { error: "No admin account exists yet. Complete initial setup first.", needsSetup: true },
         { status: 400 }
@@ -34,12 +34,14 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Email and password are required." }, { status: 400 });
     }
 
-    const db = getDb();
-    const admin = db
-      .prepare("SELECT id, email, name, password_hash, salt FROM admins WHERE email = ? LIMIT 1")
-      .get(email) as
-      | { id: number; email: string; name: string; password_hash: string; salt: string }
-      | undefined;
+    const db = await getDb();
+    const admin = await db.get<{
+      id: number;
+      email: string;
+      name: string;
+      password_hash: string;
+      salt: string;
+    }>("SELECT id, email, name, password_hash, salt FROM admins WHERE email = ? LIMIT 1", email);
 
     if (!admin || !verifyPassword(password, admin.password_hash, admin.salt)) {
       recordLoginFailure(rateKey);
@@ -47,14 +49,15 @@ export async function POST(req: Request) {
     }
 
     clearLoginFailures(rateKey);
-    db.prepare("UPDATE admins SET last_login_at = datetime('now') WHERE id = ?").run(admin.id);
-    await setAdminCookie({ adminId: admin.id, email: admin.email, name: admin.name });
+    await db.run("UPDATE admins SET last_login_at = datetime('now') WHERE id = ?", admin.id);
+    await setAdminCookie({ adminId: Number(admin.id), email: admin.email, name: admin.name });
 
     return NextResponse.json({
       ok: true,
-      admin: { id: admin.id, email: admin.email, name: admin.name },
+      admin: { id: Number(admin.id), email: admin.email, name: admin.name },
     });
-  } catch {
-    return NextResponse.json({ error: "Login failed." }, { status: 500 });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "Login failed.";
+    return NextResponse.json({ error: msg }, { status: 500 });
   }
 }

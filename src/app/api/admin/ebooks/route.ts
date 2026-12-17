@@ -46,7 +46,7 @@ export async function GET(req: NextRequest) {
   const pricingTypeRaw = sp.get("pricingType");
   const pricingType = pricingTypeRaw === "free" || pricingTypeRaw === "paid" ? pricingTypeRaw : "all";
 
-  const data = listEbooks({
+  const data = await listEbooks({
     includeUnpublished: true,
     includeAdminPdfMeta: true,
     search,
@@ -117,48 +117,45 @@ export async function POST(req: Request) {
     const qrImagePath = pricingType === "paid" && qrFile ? await savePublicImage(qrFile, "qrs") : "";
     const pdfResult = pdfFile ? await saveProtectedPdf(pdfFile) : null;
 
-    const db = getDb();
-    const bookCode = customCode || generateNextBookCode();
-    const slug = ensureUniqueSlug(String(fd.get("slug") || title));
+    const db = await getDb();
+    const bookCode = customCode || (await generateNextBookCode());
+    const slug = await ensureUniqueSlug(String(fd.get("slug") || title));
 
-    const res = db
-      .prepare(
-        `INSERT INTO ebooks (
-          book_code, slug, title, subtitle, description, author,
-          category_id, language_id, pricing_type, price_inr, features_json,
-          preview_video_url, cover_image_path, poster_en_path, poster_hi_path, poster_mr_path,
-          pdf_storage_key, pdf_original_name, pdf_size_bytes, qr_image_path,
-          is_featured, is_published, pages_count, reading_time
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      )
-      .run(
-        bookCode,
-        slug,
-        title,
-        subtitle,
-        description,
-        author,
-        Number.isInteger(categoryId) && categoryId > 0 ? categoryId : null,
-        Number.isInteger(languageId) && languageId > 0 ? languageId : null,
-        pricingType,
-        priceInr,
-        JSON.stringify(features),
-        previewVideoUrl,
-        coverImagePath,
-        posterEnPath,
-        posterHiPath,
-        posterMrPath,
-        pdfResult ? pdfResult.storageKey : "",
-        pdfResult ? pdfResult.originalName : "",
-        pdfResult ? pdfResult.sizeBytes : 0,
-        qrImagePath,
-        isFeatured,
-        isPublished,
-        pagesCount && Number.isFinite(pagesCount) ? pagesCount : null,
-        readingTime
-      );
+    const res = await db.run(
+      `INSERT INTO ebooks (
+        book_code, slug, title, subtitle, description, author,
+        category_id, language_id, pricing_type, price_inr, features_json,
+        preview_video_url, cover_image_path, poster_en_path, poster_hi_path, poster_mr_path,
+        pdf_storage_key, pdf_original_name, pdf_size_bytes, qr_image_path,
+        is_featured, is_published, pages_count, reading_time
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      bookCode,
+      slug,
+      title,
+      subtitle,
+      description,
+      author,
+      Number.isInteger(categoryId) && categoryId > 0 ? categoryId : null,
+      Number.isInteger(languageId) && languageId > 0 ? languageId : null,
+      pricingType,
+      priceInr,
+      JSON.stringify(features),
+      previewVideoUrl,
+      coverImagePath,
+      posterEnPath,
+      posterHiPath,
+      posterMrPath,
+      pdfResult ? pdfResult.storageKey : "",
+      pdfResult ? pdfResult.originalName : "",
+      pdfResult ? pdfResult.sizeBytes : 0,
+      qrImagePath,
+      isFeatured,
+      isPublished,
+      pagesCount && Number.isFinite(pagesCount) ? pagesCount : null,
+      readingTime
+    );
 
-    const created = getEbookById(Number(res.lastInsertRowid), true);
+    const created = await getEbookById(Number(res.lastInsertRowid), true);
     return NextResponse.json({ item: created }, { status: 201 });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Failed to create eBook.";
