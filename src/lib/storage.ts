@@ -17,6 +17,11 @@ const MAX_PDF_BYTES = 50 * 1024 * 1024; // 50 MB
 
 declare global {
   var __srdBlobAccessMode: "private" | "public" | undefined;
+  var __srdBlobMissingWarned: boolean | undefined;
+}
+
+export function isBlobStorageConfigured(): boolean {
+  return Boolean(process.env.BLOB_READ_WRITE_TOKEN?.trim()) || !isVercelEnvironment();
 }
 
 function useBlobStorage(): boolean {
@@ -285,6 +290,16 @@ export async function readPublicMediaBytes(
   const ext = path.extname(filename).toLowerCase();
   const mime = ext === ".png" ? "image/png" : ext === ".webp" ? "image/webp" : "image/jpeg";
 
+  if (!isBlobStorageConfigured()) {
+    if (!globalThis.__srdBlobMissingWarned) {
+      globalThis.__srdBlobMissingWarned = true;
+      console.warn(
+        "[ShriRam Digital] BLOB_READ_WRITE_TOKEN is not configured on Vercel. Media reads will return 404 until Blob storage is set."
+      );
+    }
+    return null;
+  }
+
   if (useBlobStorage()) {
     const pathname = `public_media/${kind}/${filename}`;
     const buffer = await getBlobBuffer(pathname);
@@ -303,6 +318,7 @@ export async function readPublicMediaBytes(
 
 export async function readProtectedPdfBytes(storageKey: string): Promise<Buffer | null> {
   if (!storageKey) return null;
+  if (!isBlobStorageConfigured()) return null;
 
   if (storageKey.startsWith("blob:priv:")) {
     const pathname = storageKey.slice("blob:priv:".length);
@@ -338,6 +354,8 @@ export async function deletePublicMediaByUrl(mediaUrl: string): Promise<void> {
   if (kind !== "covers" && kind !== "posters" && kind !== "qrs") return;
   if (!/^[a-zA-Z0-9_-]+\.(png|jpg|webp)$/.test(filename)) return;
 
+  if (!isBlobStorageConfigured()) return;
+
   if (useBlobStorage()) {
     try {
       await del(`public_media/${kind}/${filename}`);
@@ -361,6 +379,7 @@ export async function deleteProtectedPdf(storageKey: string): Promise<void> {
   if (!storageKey) return;
 
   if (storageKey.startsWith("blob:priv:") || storageKey.startsWith("blob:enc:")) {
+    if (!isBlobStorageConfigured()) return;
     const pathname = storageKey.replace(/^blob:(priv|enc):/, "");
     if (useBlobStorage()) {
       try {

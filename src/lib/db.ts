@@ -24,10 +24,15 @@ const DB_PATH = path.join(DATA_DIR, "shriram.db");
 declare global {
   var __srdAsyncDb: AsyncDb | undefined;
   var __srdDbInitPromise: Promise<void> | undefined;
+  var __srdDbMissingWarned: boolean | undefined;
 }
 
 export function isVercelEnvironment(): boolean {
   return process.env.VERCEL === "1" || Boolean(process.env.VERCEL_ENV);
+}
+
+export function isDatabaseConfigured(): boolean {
+  return Boolean(getRemoteDbConfig()) || !isVercelEnvironment();
 }
 
 export function getRemoteDbConfig(): { url: string; authToken?: string } | null {
@@ -353,6 +358,19 @@ async function createAndInitDb(): Promise<AsyncDb> {
 
   await seedInitialDefaults(adapter);
   return adapter;
+}
+
+export async function getOptionalDb(): Promise<AsyncDb | null> {
+  if (!isDatabaseConfigured()) {
+    if (!globalThis.__srdDbMissingWarned) {
+      globalThis.__srdDbMissingWarned = true;
+      console.warn(
+        "[ShriRam Digital] TURSO_DATABASE_URL is not configured on Vercel. Running in read-only fallback mode until database env vars are set."
+      );
+    }
+    return null;
+  }
+  return await getDb();
 }
 
 export async function getDb(): Promise<AsyncDb> {

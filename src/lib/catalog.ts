@@ -1,4 +1,4 @@
-import { getDb, getRemoteDbConfig, isVercelEnvironment } from "./db";
+import { getDb, getOptionalDb, getRemoteDbConfig, isVercelEnvironment } from "./db";
 import {
   formatINR,
   type CategoryDTO,
@@ -33,7 +33,10 @@ export const DEFAULT_STORE_SETTINGS: StoreSettings = {
 };
 
 export async function getStoreSettings(): Promise<StoreSettings> {
-  const db = await getDb();
+  const db = await getOptionalDb();
+  if (!db) {
+    return DEFAULT_STORE_SETTINGS;
+  }
   const rows = await db.all<{ key: string; value: string }>("SELECT key, value FROM settings");
   const map: Record<string, string> = {};
   for (const r of rows) {
@@ -154,7 +157,10 @@ export async function listEbooks(
     includeAdminPdfMeta?: boolean;
   } = {}
 ): Promise<{ items: EbookDTO[]; total: number }> {
-  const db = await getDb();
+  const db = await getOptionalDb();
+  if (!db) {
+    return { items: [], total: 0 };
+  }
   const settings = await getStoreSettings();
 
   const where: string[] = [];
@@ -220,7 +226,8 @@ export async function getEbookBySlug(
   slug: string,
   includeUnpublished = false
 ): Promise<EbookDTO | null> {
-  const db = await getDb();
+  const db = await getOptionalDb();
+  if (!db) return null;
   const settings = await getStoreSettings();
   const sql = `
     ${BASE_EBOOK_SELECT}
@@ -233,7 +240,8 @@ export async function getEbookBySlug(
 }
 
 export async function getEbookById(id: number, includeAdminMeta = false): Promise<EbookDTO | null> {
-  const db = await getDb();
+  const db = await getOptionalDb();
+  if (!db) return null;
   const settings = await getStoreSettings();
   const row = await db.get<Record<string, unknown>>(
     `${BASE_EBOOK_SELECT} WHERE e.id = ? LIMIT 1`,
@@ -244,7 +252,8 @@ export async function getEbookById(id: number, includeAdminMeta = false): Promis
 }
 
 export async function getRelatedEbooks(ebook: EbookDTO, limit = 4): Promise<EbookDTO[]> {
-  const db = await getDb();
+  const db = await getOptionalDb();
+  if (!db) return [];
   const settings = await getStoreSettings();
   const rows = await db.all<Record<string, unknown>>(
     `
@@ -266,7 +275,8 @@ export async function getRelatedEbooks(ebook: EbookDTO, limit = 4): Promise<Eboo
 }
 
 export async function listCategories(includeInactive = false): Promise<CategoryDTO[]> {
-  const db = await getDb();
+  const db = await getOptionalDb();
+  if (!db) return [];
   const where = includeInactive ? "" : "WHERE c.is_active = 1";
   const rows = await db.all<Record<string, unknown>>(
     `SELECT c.*, COUNT(CASE WHEN e.is_published = 1 THEN 1 END) as book_count
@@ -288,7 +298,14 @@ export async function listCategories(includeInactive = false): Promise<CategoryD
 }
 
 export async function listLanguages(includeInactive = false): Promise<LanguageDTO[]> {
-  const db = await getDb();
+  const db = await getOptionalDb();
+  if (!db) {
+    return [
+      { id: 1, code: "en", name: "English", native_name: "English", sort_order: 1, is_active: 1, book_count: 0 },
+      { id: 2, code: "hi", name: "Hindi", native_name: "हिन्दी", sort_order: 2, is_active: 1, book_count: 0 },
+      { id: 3, code: "mr", name: "Marathi", native_name: "मराठी", sort_order: 3, is_active: 1, book_count: 0 },
+    ];
+  }
   const where = includeInactive ? "" : "WHERE l.is_active = 1";
   const rows = await db.all<Record<string, unknown>>(
     `SELECT l.*, COUNT(CASE WHEN e.is_published = 1 THEN 1 END) as book_count

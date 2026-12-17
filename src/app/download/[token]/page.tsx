@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { AlertTriangle, Download, Lock, ShieldCheck } from "lucide-react";
 import Link from "next/link";
-import { getDb } from "@/lib/db";
+import { getOptionalDb } from "@/lib/db";
 import { hashDownloadToken } from "@/lib/payments";
 
 export const dynamic = "force-dynamic";
@@ -17,33 +17,37 @@ export default async function SecureDownloadPage({
   params: Promise<{ token: string }>;
 }) {
   const { token } = await params;
-  const db = await getDb();
+  const db = await getOptionalDb();
   const tokenHash = hashDownloadToken(token || "");
 
-  const row = await db.get<{
-    expires_at: string;
-    max_downloads: number;
-    download_count: number;
-    revoked: number;
-    order_code: string;
-    order_status: string;
-    book_title: string;
-    book_code: string;
-    author: string;
-    pdf_storage_key: string;
-  }>(
-    `SELECT dt.expires_at, dt.max_downloads, dt.download_count, dt.revoked,
-            o.order_code, o.status as order_status,
-            e.title as book_title, e.book_code, e.author, e.pdf_storage_key
-     FROM download_tokens dt
-     JOIN orders o ON o.id = dt.order_id
-     JOIN ebooks e ON e.id = dt.ebook_id
-     WHERE dt.token_hash = ?`,
-    tokenHash
-  );
+  const row = db
+    ? await db.get<{
+        expires_at: string;
+        max_downloads: number;
+        download_count: number;
+        revoked: number;
+        order_code: string;
+        order_status: string;
+        book_title: string;
+        book_code: string;
+        author: string;
+        pdf_storage_key: string;
+      }>(
+        `SELECT dt.expires_at, dt.max_downloads, dt.download_count, dt.revoked,
+                o.order_code, o.status as order_status,
+                e.title as book_title, e.book_code, e.author, e.pdf_storage_key
+         FROM download_tokens dt
+         JOIN orders o ON o.id = dt.order_id
+         JOIN ebooks e ON e.id = dt.ebook_id
+         WHERE dt.token_hash = ?`,
+        tokenHash
+      )
+    : undefined;
 
   let errorMsg = "";
-  if (!row) {
+  if (!db) {
+    errorMsg = "Persistent database is not configured yet.";
+  } else if (!row) {
     errorMsg = "This download link is invalid or could not be found.";
   } else if (row.revoked === 1) {
     errorMsg = "This download link has been revoked by the administrator.";
