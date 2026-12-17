@@ -1,0 +1,122 @@
+@import "tailwindcss";
+
+:root {
+  --pearl: #faf9f5;
+  --pearl-card: #ffffff;
+  --pearl-inset: #f3f1ea;
+  --emerald: #0d7a5f;
+  --emerald-dark: #095d48;
+  --sage: #e6efea;
+  --sage-border: #cbe0d5;
+  --gold: #d4a843;
+  --gold-soft: #fbf5e6;
+  --ink: #14231d;
+  --ink-muted: #4a6157;
+}
+
+html {
+  scroll-behavior: smooth;
+  background-color: var(--pearl);
+  color: var(--ink);
+}
+
+body {
+  background-color: var(--pearl);
+  color: var(--ink);
+  font-family: "Plus Jakarta Sans", "Segoe UI", "Nirmala UI", "Noto Sans Devanagari", system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+}
+
+.font-display {
+  font-family: "Fraunces", Georgia, "Nirmala UI", "Noto Sans Devanagari", serif;
+}
+
+/* Floating 3D animations (medium-level, refined) */
+@keyframes floatSlow {
+  0%, 100% {
+    transform: translateY(0px) rotate(0deg);
+  }
+  50% {
+    transform: translateY(-9px) rotate(0.6deg);
+  }
+}
+
+@keyframes floatSlowAlt {
+  0%, 100% {
+    transform: translateY(0px) rotate(0deg);
+  }
+  50% {
+    transform: translateY(8px) rotate(-0.8deg);
+  }
+}
+
+.animate-float-slow {
+  animation: floatSlow 6.5s ease-in-out infinite;
+}
+
+.animate-float-alt {
+  animation: floatSlowAlt 7.5s ease-in-out infinite;
+}
+
+/* 3D Book perspective */
+.book-stage {
+  perspective: 1200px;
+}
+
+.book-3d-tilt-left {
+  transform: rotateY(-14deg) rotateX(4deg) rotateZ(-2deg);
+  transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.45s ease;
+}
+
+.book-3d-tilt-right {
+  transform: rotateY(12deg) rotateX(3deg) rotateZ(2deg);
+  transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.45s ease;
+}
+
+.book-3d-card {
+  transform-style: preserve-3d;
+  transform: rotateY(-10deg) rotateX(2deg);
+  transition: transform 0.4s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.4s ease;
+}
+
+.group:hover .book-3d-card,
+.book-3d-card:hover {
+  transform: rotateY(-3deg) rotateX(0deg) translateY(-6px);
+}
+
+/* Scroll reveal */
+.reveal-hidden {
+  opacity: 0;
+  transform: translateY(18px);
+}
+
+.reveal-visible {
+  opacity: 1;
+  transform: translateY(0);
+  transition: opacity 0.6s cubic-bezier(0.22, 1, 0.36, 1), transform 0.6s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Respect reduced motion accessibility settings */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .animate-float-slow,
+  .animate-float-alt {
+    animation: none !important;
+  }
+  .book-3d-tilt-left,
+  .book-3d-tilt-right,
+  .book-3d-card,
+  .group:hover .book-3d-card {
+    transform: none !important;
+    transition: none !important;
+  }
+  .reveal-hidden,
+  .reveal-visible {
+    opacity: 1 !important;
+    transform: none !important;
+    transition: none !important;
+  }
+}
