@@ -1,14 +1,13 @@
 import { NextResponse } from "next/server";
+import { listContactMessages, markContactMessageRead } from "@/lib/admin-repo";
 import { getAdminSession } from "@/lib/auth";
-import { getDb } from "@/lib/db";
 
 export async function GET() {
   const session = await getAdminSession();
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  const db = await getDb();
-  const items = await db.all("SELECT * FROM contact_messages ORDER BY id DESC LIMIT 200");
+  const items = await listContactMessages();
   return NextResponse.json({ items });
 }
 
@@ -18,11 +17,6 @@ export async function PATCH(req: Request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   const body = (await req.json()) as { id: number; isRead: boolean };
-  const db = await getDb();
-  await db.run(
-    "UPDATE contact_messages SET is_read = ? WHERE id = ?",
-    body.isRead ? 1 : 0,
-    Number(body.id)
-  );
+  await markContactMessageRead(Number(body.id), Boolean(body.isRead));
   return NextResponse.json({ ok: true });
 }

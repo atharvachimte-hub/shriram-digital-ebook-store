@@ -1,7 +1,15 @@
 import { NextResponse } from "next/server";
 import { getAdminSession } from "@/lib/auth";
-import { listCategories, listLanguages, slugify } from "@/lib/catalog";
-import { getDb } from "@/lib/db";
+import {
+  createCategory,
+  createLanguage,
+  deleteCategory,
+  deleteLanguage,
+  listCategories,
+  listLanguages,
+  updateCategory,
+  updateLanguage,
+} from "@/lib/catalog";
 
 export async function GET() {
   const session = await getAdminSession();
@@ -29,7 +37,6 @@ export async function POST(req: Request) {
       code?: string;
       nativeName?: string;
     };
-    const db = await getDb();
 
     if (body.type === "category") {
       const name = String(body.name || "").trim();
@@ -40,13 +47,7 @@ export async function POST(req: Request) {
           { status: 400 }
         );
       }
-      const slug = slugify(name);
-      await db.run(
-        "INSERT INTO categories (name, slug, description, sort_order) VALUES (?, ?, ?, 10)",
-        name,
-        slug,
-        description
-      );
+      await createCategory(name, description);
       return NextResponse.json({ categories: await listCategories(true) }, { status: 201 });
     }
 
@@ -60,12 +61,7 @@ export async function POST(req: Request) {
           { status: 400 }
         );
       }
-      await db.run(
-        "INSERT INTO languages (code, name, native_name, sort_order) VALUES (?, ?, ?, 10)",
-        code,
-        name,
-        nativeName
-      );
+      await createLanguage(name, code, nativeName);
       return NextResponse.json({ languages: await listLanguages(true) }, { status: 201 });
     }
 
@@ -91,44 +87,25 @@ export async function PATCH(req: Request) {
       description?: string;
       nativeName?: string;
     };
-    const db = await getDb();
     const id = Number(body.id);
 
     if (body.type === "category") {
-      if (typeof body.isActive === "boolean") {
-        await db.run(
-          "UPDATE categories SET is_active = ? WHERE id = ?",
-          body.isActive ? 1 : 0,
-          id
-        );
-      }
-      if (typeof body.name === "string" && body.name.trim()) {
-        await db.run(
-          "UPDATE categories SET name = ?, description = ? WHERE id = ?",
-          body.name.trim(),
-          String(body.description || "").trim(),
-          id
-        );
-      }
+      await updateCategory({
+        id,
+        isActive: body.isActive,
+        name: body.name,
+        description: body.description,
+      });
       return NextResponse.json({ categories: await listCategories(true) });
     }
 
     if (body.type === "language") {
-      if (typeof body.isActive === "boolean") {
-        await db.run(
-          "UPDATE languages SET is_active = ? WHERE id = ?",
-          body.isActive ? 1 : 0,
-          id
-        );
-      }
-      if (typeof body.name === "string" && body.name.trim()) {
-        await db.run(
-          "UPDATE languages SET name = ?, native_name = ? WHERE id = ?",
-          body.name.trim(),
-          String(body.nativeName || body.name).trim(),
-          id
-        );
-      }
+      await updateLanguage({
+        id,
+        isActive: body.isActive,
+        name: body.name,
+        nativeName: body.nativeName,
+      });
       return NextResponse.json({ languages: await listLanguages(true) });
     }
 
@@ -146,13 +123,13 @@ export async function DELETE(req: Request) {
 
   try {
     const body = (await req.json()) as { type: "category" | "language"; id: number };
-    const db = await getDb();
+    const id = Number(body.id);
     if (body.type === "category") {
-      await db.run("DELETE FROM categories WHERE id = ?", Number(body.id));
+      await deleteCategory(id);
       return NextResponse.json({ categories: await listCategories(true) });
     }
     if (body.type === "language") {
-      await db.run("DELETE FROM languages WHERE id = ?", Number(body.id));
+      await deleteLanguage(id);
       return NextResponse.json({ languages: await listLanguages(true) });
     }
     return NextResponse.json({ error: "Invalid type" }, { status: 400 });

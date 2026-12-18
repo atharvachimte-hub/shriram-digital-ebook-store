@@ -2,7 +2,8 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { cookies } from "next/headers";
-import { getDb, isVercelEnvironment } from "./db";
+import { getLocalSqliteDb, isDatabaseConfigured, isVercelEnvironment } from "./db";
+import { getMongoDb, getNextSequence, isMongoConfigured } from "./mongodb";
 
 const SESSION_COOKIE_NAME = "srd_admin_session";
 const SECRET_FILE = path.join(process.cwd(), "data", ".session_secret");
@@ -13,6 +14,14 @@ export interface AdminSession {
   email: string;
   name: string;
   exp: number;
+}
+
+export interface AdminRecord {
+  id: number;
+  email: string;
+  name: string;
+  password_hash: string;
+  salt: string;
 }
 
 declare global {
@@ -35,7 +44,6 @@ export function getSessionSecret(): string {
     );
   }
 
-  // Local development only: persist a stable dev secret in data/.session_secret
   fs.mkdirSync(/*turbopackIgnore: true*/ path.dirname(SECRET_FILE), { recursive: true });
   if (fs.existsSync(/*turbopackIgnore: true*/ SECRET_FILE)) {
     const existing = fs.readFileSync(/*turbopackIgnore: true*/ SECRET_FILE, "utf8").trim();
@@ -140,9 +148,84 @@ export async function clearAdminCookie() {
 }
 
 export async function hasAnyAdmin(): Promise<boolean> {
-  const db = await getDb();
+  if (!isDatabaseConfigured()) {
+    throw new Error("MONGODB_URI environment variable is not configured.");
+  }
+  if (isMongoConfigured()) {
+    const db = await getMongoDb();
+    const count = await db.collection("admins").countDocuments({}, { limit: 1 });
+    return count > 0;
+  }
+  const db = await getLocalSqliteDb();
   const row = await db.get<{ c: number }>("SELECT COUNT(*) as c FROM admins");
   return Number(row?.c ?? 0) > 0;
+}
+
+export async function findAdminByEmail(email: string): Promise<AdminRecord | null> {
+  const normalized = email.trim().toLowerCase();
+  if (isMongoConfigured()) {
+    const db = await getMongoDb();
+    const doc = await db.collection("admins").findOne({ email: normalized });
+    if (!doc) return null;
+    return {
+      id: Number(doc.id),
+      email: String(doc.email),
+      name: String(doc.name),
+      password_hash: String(doc.password_hash),
+      salt: String(doc.salt),
+    };
+  }
+  const db = await getLocalSqliteDb();
+  const row = await db.get<AdminRecord>(
+    "SELECT id, email, name, password_hash, salt FROM admins WHERE email = ? LIMIT 1",
+    normalized
+  );
+  return row ?? null;
+}
+
+export async function createAdminUser(params: {
+  email: string;
+  name: string;
+  passwordHash: string;
+  salt: string;
+}): Promise<number> {
+  const now = new Date().toISOString();
+  if (isMongoConfigured()) {
+    const db = await getMongoDb();
+    const id = await getNextSequence(db, "admins");
+    await db.collection("admins").insertOne({
+      id,
+      email: params.email,
+      name: params.name,
+      password_hash: params.passwordHash,
+      salt: params.salt,
+      created_at: now,
+      last_login_at: now,
+    });
+    return id;
+  }
+  const db = await getLocalSqliteDb();
+  const result = await db.run(
+    `INSERT INTO admins (email, name, password_hash, salt, last_login_at)
+     VALUES (?, ?, ?, ?, datetime('now'))`,
+    params.email,
+    params.name,
+    params.passwordHash,
+    params.salt
+  );
+  return Number(result.lastInsertRowid);
+}
+
+export async function touchAdminLastLogin(adminId: number): Promise<void> {
+  if (isMongoConfigured()) {
+    const db = await getMongoDb();
+    await db
+      .collection("admins")
+      .updateOne({ id: adminId }, { $set: { last_login_at: new Date().toISOString() } });
+    return;
+  }
+  const db = await getLocalSqliteDb();
+  await db.run("UPDATE admins SET last_login_at = datetime('now') WHERE id = ?", adminId);
 }
 
 export function checkLoginRateLimit(key: string): boolean {

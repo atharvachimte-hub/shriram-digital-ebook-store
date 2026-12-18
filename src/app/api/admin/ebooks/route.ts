@@ -1,12 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getAdminSession } from "@/lib/auth";
 import {
+  createEbook,
   ensureUniqueSlug,
   generateNextBookCode,
-  getEbookById,
   listEbooks,
 } from "@/lib/catalog";
-import { getDb } from "@/lib/db";
 import { saveProtectedPdf, savePublicImage } from "@/lib/storage";
 
 function parseFeatures(raw: FormDataEntryValue | null): string[] {
@@ -18,7 +17,7 @@ function parseFeatures(raw: FormDataEntryValue | null): string[] {
       const parsed = JSON.parse(trimmed);
       if (Array.isArray(parsed)) return parsed.map((x) => String(x).trim()).filter(Boolean);
     } catch {
-      // Fallback to newline split
+      // Fallback
     }
   }
   return trimmed
@@ -117,45 +116,36 @@ export async function POST(req: Request) {
     const qrImagePath = pricingType === "paid" && qrFile ? await savePublicImage(qrFile, "qrs") : "";
     const pdfResult = pdfFile ? await saveProtectedPdf(pdfFile) : null;
 
-    const db = await getDb();
     const bookCode = customCode || (await generateNextBookCode());
     const slug = await ensureUniqueSlug(String(fd.get("slug") || title));
 
-    const res = await db.run(
-      `INSERT INTO ebooks (
-        book_code, slug, title, subtitle, description, author,
-        category_id, language_id, pricing_type, price_inr, features_json,
-        preview_video_url, cover_image_path, poster_en_path, poster_hi_path, poster_mr_path,
-        pdf_storage_key, pdf_original_name, pdf_size_bytes, qr_image_path,
-        is_featured, is_published, pages_count, reading_time
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      bookCode,
+    const created = await createEbook({
+      book_code: bookCode,
       slug,
       title,
       subtitle,
       description,
       author,
-      Number.isInteger(categoryId) && categoryId > 0 ? categoryId : null,
-      Number.isInteger(languageId) && languageId > 0 ? languageId : null,
-      pricingType,
-      priceInr,
-      JSON.stringify(features),
-      previewVideoUrl,
-      coverImagePath,
-      posterEnPath,
-      posterHiPath,
-      posterMrPath,
-      pdfResult ? pdfResult.storageKey : "",
-      pdfResult ? pdfResult.originalName : "",
-      pdfResult ? pdfResult.sizeBytes : 0,
-      qrImagePath,
-      isFeatured,
-      isPublished,
-      pagesCount && Number.isFinite(pagesCount) ? pagesCount : null,
-      readingTime
-    );
+      category_id: Number.isInteger(categoryId) && categoryId > 0 ? categoryId : null,
+      language_id: Number.isInteger(languageId) && languageId > 0 ? languageId : null,
+      pricing_type: pricingType,
+      price_inr: priceInr,
+      features,
+      preview_video_url: previewVideoUrl,
+      cover_image_path: coverImagePath,
+      poster_en_path: posterEnPath,
+      poster_hi_path: posterHiPath,
+      poster_mr_path: posterMrPath,
+      pdf_storage_key: pdfResult ? pdfResult.storageKey : "",
+      pdf_original_name: pdfResult ? pdfResult.originalName : "",
+      pdf_size_bytes: pdfResult ? pdfResult.sizeBytes : 0,
+      qr_image_path: qrImagePath,
+      is_featured: isFeatured,
+      is_published: isPublished,
+      pages_count: pagesCount && Number.isFinite(pagesCount) ? pagesCount : null,
+      reading_time: readingTime,
+    });
 
-    const created = await getEbookById(Number(res.lastInsertRowid), true);
     return NextResponse.json({ item: created }, { status: 201 });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Failed to create eBook.";

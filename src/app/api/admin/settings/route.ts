@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { getAdminSession } from "@/lib/auth";
-import { getStoreSettings } from "@/lib/catalog";
-import { getDb } from "@/lib/db";
+import { getStoreSettings, updateStoreSettings } from "@/lib/catalog";
 import { deletePublicMediaByUrl, savePublicImage } from "@/lib/storage";
 
 export async function GET() {
@@ -19,10 +18,8 @@ export async function POST(req: Request) {
   }
 
   try {
-    const db = await getDb();
     const current = await getStoreSettings();
     const contentType = req.headers.get("content-type") || "";
-
     const updates: Record<string, string> = {};
 
     if (contentType.includes("multipart/form-data")) {
@@ -85,15 +82,8 @@ export async function POST(req: Request) {
       );
     }
 
-    for (const [k, v] of Object.entries(updates)) {
-      await db.run(
-        "INSERT OR REPLACE INTO settings (key, value, updated_at) VALUES (?, ?, datetime('now'))",
-        k,
-        v
-      );
-    }
-
-    return NextResponse.json({ settings: await getStoreSettings() });
+    const settings = await updateStoreSettings(updates);
+    return NextResponse.json({ settings });
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Failed to save settings.";
     return NextResponse.json({ error: msg }, { status: 400 });

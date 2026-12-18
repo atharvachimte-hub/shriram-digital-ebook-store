@@ -1,7 +1,7 @@
-import { createClient, type Client, type InValue } from "@libsql/client/web";
 import fs from "node:fs";
 import path from "node:path";
 import type { DatabaseSync as NodeDatabaseSync } from "node:sqlite";
+import { isMongoConfigured } from "./mongodb";
 
 export type SqlParam = string | number | null;
 export type DbRow = Record<string, unknown>;
@@ -32,22 +32,13 @@ export function isVercelEnvironment(): boolean {
 }
 
 export function isDatabaseConfigured(): boolean {
-  return Boolean(getRemoteDbConfig()) || !isVercelEnvironment();
+  return isMongoConfigured() || !isVercelEnvironment();
 }
 
-export function getRemoteDbConfig(): { url: string; authToken?: string } | null {
-  const url = (
-    process.env.TURSO_DATABASE_URL ||
-    process.env.LIBSQL_URL ||
-    ""
-  ).trim();
-  if (!url) return null;
-  const authToken = (
-    process.env.TURSO_AUTH_TOKEN ||
-    process.env.LIBSQL_AUTH_TOKEN ||
-    ""
-  ).trim();
-  return { url, authToken: authToken || undefined };
+export function getDatabaseMode(): "mongodb" | "local-sqlite" | "unconfigured" {
+  if (isMongoConfigured()) return "mongodb";
+  if (isVercelEnvironment()) return "unconfigured";
+  return "local-sqlite";
 }
 
 function toPlainObject<T>(row: Record<string, unknown>): T {
@@ -57,33 +48,6 @@ function toPlainObject<T>(row: Record<string, unknown>): T {
     plain[key] = typeof val === "bigint" ? Number(val) : val;
   }
   return plain as T;
-}
-
-function createLibsqlAdapter(client: Client): AsyncDb {
-  return {
-    async all<T = DbRow>(sql: string, ...params: SqlParam[]): Promise<T[]> {
-      const res = await client.execute({ sql, args: params as InValue[] });
-      return res.rows.map((r) => toPlainObject<T>(r as unknown as Record<string, unknown>));
-    },
-    async get<T = DbRow>(sql: string, ...params: SqlParam[]): Promise<T | undefined> {
-      const res = await client.execute({ sql, args: params as InValue[] });
-      const first = res.rows[0];
-      return first ? toPlainObject<T>(first as unknown as Record<string, unknown>) : undefined;
-    },
-    async run(sql: string, ...params: SqlParam[]): Promise<DbRunResult> {
-      const res = await client.execute({ sql, args: params as InValue[] });
-      return {
-        lastInsertRowid: res.lastInsertRowid !== undefined ? Number(res.lastInsertRowid) : 0,
-        changes: Number(res.rowsAffected ?? 0),
-      };
-    },
-    async execStatements(statements: string[]): Promise<void> {
-      await client.batch(
-        statements.map((sql) => ({ sql, args: [] })),
-        "write"
-      );
-    },
-  };
 }
 
 function createLocalSqliteAdapter(sqliteDb: NodeDatabaseSync): AsyncDb {
@@ -229,7 +193,7 @@ const SCHEMA_STATEMENTS = [
   )`,
 ];
 
-async function seedInitialDefaults(db: AsyncDb) {
+async function seedLocalDefaults(db: AsyncDb) {
   const langCount = await db.get<{ c: number }>("SELECT COUNT(*) as c FROM languages");
   if ((langCount?.c ?? 0) === 0) {
     await db.run(
@@ -321,64 +285,44 @@ async function seedInitialDefaults(db: AsyncDb) {
   }
 }
 
-async function createAndInitDb(): Promise<AsyncDb> {
-  const remoteConfig = getRemoteDbConfig();
-  let adapter: AsyncDb;
-
-  if (remoteConfig) {
-    const client = createClient({
-      url: remoteConfig.url,
-      authToken: remoteConfig.authToken,
-    });
-    adapter = createLibsqlAdapter(client);
-    await adapter.execStatements(["PRAGMA foreign_keys = ON", ...SCHEMA_STATEMENTS]);
-  } else {
-    if (isVercelEnvironment()) {
-      throw new Error(
-        "Persistent database is not configured for Vercel. Set TURSO_DATABASE_URL and TURSO_AUTH_TOKEN in Vercel Environment Variables."
-      );
-    }
-    // Local development fallback: preserve existing data/shriram.db
-    const sqliteModule = process.getBuiltinModule?.("node:sqlite") as
-      | typeof import("node:sqlite")
-      | undefined;
-    if (!sqliteModule) {
-      throw new Error(
-        "Built-in node:sqlite is unavailable in this Node runtime. Use Node 22.5+ locally or set TURSO_DATABASE_URL."
-      );
-    }
-    const { DatabaseSync } = sqliteModule;
-    fs.mkdirSync(/*turbopackIgnore: true*/ DATA_DIR, { recursive: true });
-    const sqliteDb = new DatabaseSync(DB_PATH);
-    sqliteDb.exec("PRAGMA journal_mode = WAL;");
-    sqliteDb.exec("PRAGMA foreign_keys = ON;");
-    adapter = createLocalSqliteAdapter(sqliteDb);
-    await adapter.execStatements(SCHEMA_STATEMENTS);
+async function createAndInitLocalSqlite(): Promise<AsyncDb> {
+  if (isVercelEnvironment()) {
+    throw new Error(
+      "MONGODB_URI is not configured on Vercel. Add MONGODB_URI to your Vercel Environment Variables."
+    );
   }
-
-  await seedInitialDefaults(adapter);
+  const sqliteModule = process.getBuiltinModule?.("node:sqlite") as
+    | typeof import("node:sqlite")
+    | undefined;
+  if (!sqliteModule) {
+    throw new Error(
+      "Built-in node:sqlite is unavailable in this Node runtime. Set MONGODB_URI or use Node 22.5+ locally."
+    );
+  }
+  const { DatabaseSync } = sqliteModule;
+  fs.mkdirSync(/*turbopackIgnore: true*/ DATA_DIR, { recursive: true });
+  const sqliteDb = new DatabaseSync(DB_PATH);
+  sqliteDb.exec("PRAGMA journal_mode = WAL;");
+  sqliteDb.exec("PRAGMA foreign_keys = ON;");
+  const adapter = createLocalSqliteAdapter(sqliteDb);
+  await adapter.execStatements(SCHEMA_STATEMENTS);
+  await seedLocalDefaults(adapter);
   return adapter;
 }
 
-export async function getOptionalDb(): Promise<AsyncDb | null> {
-  if (!isDatabaseConfigured()) {
-    if (!globalThis.__srdDbMissingWarned) {
-      globalThis.__srdDbMissingWarned = true;
-      console.warn(
-        "[ShriRam Digital] TURSO_DATABASE_URL is not configured on Vercel. Running in read-only fallback mode until database env vars are set."
-      );
-    }
+export async function getOptionalLocalSqliteDb(): Promise<AsyncDb | null> {
+  if (isMongoConfigured() || isVercelEnvironment()) {
     return null;
   }
-  return await getDb();
+  return await getLocalSqliteDb();
 }
 
-export async function getDb(): Promise<AsyncDb> {
+export async function getLocalSqliteDb(): Promise<AsyncDb> {
   if (globalThis.__srdAsyncDb) {
     return globalThis.__srdAsyncDb;
   }
   if (!globalThis.__srdDbInitPromise) {
-    globalThis.__srdDbInitPromise = createAndInitDb()
+    globalThis.__srdDbInitPromise = createAndInitLocalSqlite()
       .then((db) => {
         globalThis.__srdAsyncDb = db;
       })

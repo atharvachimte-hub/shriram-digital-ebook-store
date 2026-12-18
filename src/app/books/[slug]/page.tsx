@@ -9,8 +9,8 @@ import {
   getEbookBySlug,
   getRelatedEbooks,
   getStoreSettings,
+  incrementEbookViewCount,
 } from "@/lib/catalog";
-import { getDb } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 
@@ -44,8 +44,7 @@ export default async function BookDetailPage({
 
   // Increment view counter cleanly
   try {
-    const db = await getDb();
-    await db.run("UPDATE ebooks SET view_count = view_count + 1 WHERE id = ?", ebook.id);
+    await incrementEbookViewCount(ebook.id);
   } catch {
     // Non-critical
   }

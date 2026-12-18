@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getDb } from "@/lib/db";
+import { createContactMessage } from "@/lib/admin-repo";
 
 export async function POST(req: Request) {
   try {
@@ -45,16 +45,7 @@ export async function POST(req: Request) {
       );
     }
 
-    const db = await getDb();
-    await db.run(
-      `INSERT INTO contact_messages (name, whatsapp_or_phone, email, subject, message, consent_accepted)
-       VALUES (?, ?, ?, ?, ?, 1)`,
-      name,
-      whatsappOrPhone,
-      email,
-      subject,
-      message
-    );
+    await createContactMessage({ name, whatsappOrPhone, email, subject, message });
 
     return NextResponse.json(
       { ok: true, message: "Thank you! Your inquiry has been received." },

@@ -1,7 +1,12 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  transpilePackages: ["@libsql/client", "@libsql/hrana-client", "@libsql/core"],
+  transpilePackages: [
+    "mongodb",
+    "bson",
+    "mongodb-connection-string-url",
+    "@mongodb-js/saslprep",
+  ],
   images: {
     unoptimized: true,
   },

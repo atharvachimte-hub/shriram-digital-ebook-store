@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
-import { hasAnyAdmin, hashPassword, setAdminCookie } from "@/lib/auth";
-import { getDb } from "@/lib/db";
+import { createAdminUser, hasAnyAdmin, hashPassword, setAdminCookie } from "@/lib/auth";
+import { updateStoreSettings } from "@/lib/catalog";
 
 export async function POST(req: Request) {
   try {
@@ -47,31 +47,16 @@ export async function POST(req: Request) {
       );
     }
 
-    const db = await getDb();
     const { hash, salt } = hashPassword(password);
-    const result = await db.run(
-      `INSERT INTO admins (email, name, password_hash, salt, last_login_at)
-       VALUES (?, ?, ?, ?, datetime('now'))`,
-      email,
-      name,
-      hash,
-      salt
-    );
+    const adminId = await createAdminUser({ email, name, passwordHash: hash, salt });
 
-    if (contactEmail) {
-      await db.run(
-        "INSERT OR REPLACE INTO settings (key, value, updated_at) VALUES ('contact_email', ?, datetime('now'))",
-        contactEmail
-      );
-    }
-    if (whatsappCommunityUrl) {
-      await db.run(
-        "INSERT OR REPLACE INTO settings (key, value, updated_at) VALUES ('whatsapp_community_url', ?, datetime('now'))",
-        whatsappCommunityUrl
-      );
+    const settingUpdates: Record<string, string> = {};
+    if (contactEmail) settingUpdates.contact_email = contactEmail;
+    if (whatsappCommunityUrl) settingUpdates.whatsapp_community_url = whatsappCommunityUrl;
+    if (Object.keys(settingUpdates).length > 0) {
+      await updateStoreSettings(settingUpdates);
     }
 
-    const adminId = Number(result.lastInsertRowid);
     await setAdminCookie({ adminId, email, name });
 
     return NextResponse.json({

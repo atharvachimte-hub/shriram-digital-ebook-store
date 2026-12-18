@@ -1,8 +1,7 @@
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import { buildOrderWhatsAppUrl, getEbookById, getStoreSettings } from "@/lib/catalog";
-import { getDb } from "@/lib/db";
-import { getActivePaymentAdapter } from "@/lib/payments";
+import { createPaidOrder, getActivePaymentAdapter } from "@/lib/payments";
 
 export async function POST(req: Request) {
   try {
@@ -59,7 +58,6 @@ export async function POST(req: Request) {
       );
     }
 
-    const db = await getDb();
     const settings = await getStoreSettings();
     const paymentAdapter = getActivePaymentAdapter();
 
@@ -68,24 +66,19 @@ export async function POST(req: Request) {
     const orderCode = `ORD-${dateTag}-${randTag}`;
     const consentAt = new Date().toISOString();
 
-    await db.run(
-      `INSERT INTO orders (
-        order_code, ebook_id, book_code_snapshot, book_title_snapshot, amount_inr,
-        customer_name, customer_whatsapp, customer_email, consent_accepted, consent_at,
-        payment_method, payment_reference, status
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, 'Pending')`,
+    await createPaidOrder({
       orderCode,
-      ebook.id,
-      ebook.book_code,
-      ebook.title,
-      ebook.price_inr,
+      ebookId: ebook.id,
+      bookCodeSnapshot: ebook.book_code,
+      bookTitleSnapshot: ebook.title,
+      amountInr: ebook.price_inr,
       customerName,
       customerWhatsapp,
       customerEmail,
       consentAt,
-      paymentAdapter.id,
-      paymentReference
-    );
+      paymentMethod: paymentAdapter.id,
+      paymentReference,
+    });
 
     const whatsappConfirmUrl = buildOrderWhatsAppUrl({
       whatsappUrl: settings.whatsapp_url,

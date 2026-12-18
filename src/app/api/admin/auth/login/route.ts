@@ -2,12 +2,13 @@ import { NextResponse } from "next/server";
 import {
   checkLoginRateLimit,
   clearLoginFailures,
+  findAdminByEmail,
   hasAnyAdmin,
   recordLoginFailure,
   setAdminCookie,
+  touchAdminLastLogin,
   verifyPassword,
 } from "@/lib/auth";
-import { getDb } from "@/lib/db";
 
 export async function POST(req: Request) {
   try {
@@ -34,14 +35,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Email and password are required." }, { status: 400 });
     }
 
-    const db = await getDb();
-    const admin = await db.get<{
-      id: number;
-      email: string;
-      name: string;
-      password_hash: string;
-      salt: string;
-    }>("SELECT id, email, name, password_hash, salt FROM admins WHERE email = ? LIMIT 1", email);
+    const admin = await findAdminByEmail(email);
 
     if (!admin || !verifyPassword(password, admin.password_hash, admin.salt)) {
       recordLoginFailure(rateKey);
@@ -49,7 +43,7 @@ export async function POST(req: Request) {
     }
 
     clearLoginFailures(rateKey);
-    await db.run("UPDATE admins SET last_login_at = datetime('now') WHERE id = ?", admin.id);
+    await touchAdminLastLogin(admin.id);
     await setAdminCookie({ adminId: Number(admin.id), email: admin.email, name: admin.name });
 
     return NextResponse.json({

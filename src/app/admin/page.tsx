@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import { AlertTriangle } from "lucide-react";
 import { AdminDashboardClient } from "@/components/admin/AdminDashboardClient";
 import { getAdminSession, hasAnyAdmin } from "@/lib/auth";
-import { getRemoteDbConfig, isVercelEnvironment } from "@/lib/db";
+import { isVercelEnvironment } from "@/lib/db";
+import { isMongoConfigured } from "@/lib/mongodb";
 
 export const dynamic = "force-dynamic";
 
@@ -14,7 +15,7 @@ export const metadata: Metadata = {
 export default async function AdminPage() {
   const missingEnv: string[] = [];
   if (isVercelEnvironment()) {
-    if (!getRemoteDbConfig()) missingEnv.push("TURSO_DATABASE_URL + TURSO_AUTH_TOKEN");
+    if (!isMongoConfigured()) missingEnv.push("MONGODB_URI");
     if (!process.env.BLOB_READ_WRITE_TOKEN?.trim()) missingEnv.push("BLOB_READ_WRITE_TOKEN");
     if (!process.env.SESSION_SECRET?.trim() || process.env.SESSION_SECRET.trim().length < 16) {
       missingEnv.push("SESSION_SECRET (32+ chars)");
